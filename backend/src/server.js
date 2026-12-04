@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { extname, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { db, getApiKey, normalizePhone } from './db.js';
+import { importTikTokProductsBuffer } from './tiktok-xlsx-importer.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, '..', 'public');
@@ -28,12 +29,12 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 2 * 1024 * 1024) {
+      if (raw.length > maxBytes) {
         reject(new Error('Payload too large'));
       }
     });
@@ -111,7 +112,8 @@ export function createAppServer() {
         }
         const productsCount = db.prepare('SELECT COUNT(*) AS cnt FROM products').get().cnt;
         const ordersCount = db.prepare('SELECT COUNT(*) AS cnt FROM orders').get().cnt;
-        sendJson(res, 200, { ok: true, productsCount, ordersCount });
+        const replyLogsCount = db.prepare('SELECT COUNT(*) AS cnt FROM reply_logs').get().cnt;
+        sendJson(res, 200, { ok: true, productsCount, ordersCount, replyLogsCount });
         return;
       }
 
@@ -165,6 +167,21 @@ export function createAppServer() {
           );
           const created = db.prepare('SELECT * FROM products WHERE sku = ?').get(sku);
           sendJson(res, 201, { ok: true, product: created });
+          return;
+        }
+
+        if (pathname === '/api/products/import-tiktok' && req.method === 'POST') {
+          const body = await readJsonBody(req, 15 * 1024 * 1024);
+          const b64 = String(body.fileBase64 || '').trim();
+          if (!b64) {
+            sendJson(res, 400, { ok: false, error: 'Thiếu dữ liệu file Excel (fileBase64)' });
+            return;
+          }
+          const buffer = Buffer.from(b64, 'base64');
+          const result = importTikTokProductsBuffer(buffer, {
+            replaceDemoSeed: body.replaceDemoSeed !== false,
+          });
+          sendJson(res, 200, { ok: true, ...result });
           return;
         }
 
@@ -297,6 +314,60 @@ export function createAppServer() {
             sendJson(res, 200, { ok: true });
             return;
           }
+        }
+
+        // REPLY LOGS (TikTok & Meta customer replies)
+        if (pathname === '/api/reply-logs' && req.method === 'GET') {
+          const channel = (url.searchParams.get('channel') || '').trim();
+          const replyType = (url.searchParams.get('type') || '').trim();
+          const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+
+          let rows = db.prepare('SELECT * FROM reply_logs ORDER BY id DESC LIMIT 300').all();
+          const tiktokCount = rows.filter((r) => r.channel === 'TikTok').length;
+          const metaCount = rows.filter((r) => r.channel === 'Meta').length;
+
+          if (channel) rows = rows.filter((r) => r.channel === channel);
+          if (replyType) rows = rows.filter((r) => r.reply_type === replyType);
+          if (q) {
+            rows = rows.filter(
+              (r) =>
+                (r.customer_name || '').toLowerCase().includes(q) ||
+                (r.customer_message || '').toLowerCase().includes(q) ||
+                (r.reply_text || '').toLowerCase().includes(q) ||
+                (r.source || '').toLowerCase().includes(q)
+            );
+          }
+
+          sendJson(res, 200, {
+            ok: true,
+            logs: rows,
+            summary: { total: tiktokCount + metaCount, tiktokCount, metaCount },
+          });
+          return;
+        }
+
+        if (pathname === '/api/reply-logs' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const rawCh = String(body.channel || '').toLowerCase();
+          const channel = rawCh === 'meta' || rawCh === 'facebook' ? 'Meta' : 'TikTok';
+          const info = db
+            .prepare(
+              `INSERT INTO reply_logs (channel, conversation_id, customer_name, reply_type, source, customer_message, reply_text, reason)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+              channel,
+              String(body.conversationId || '').trim(),
+              String(body.customerName || 'Khách').trim(),
+              String(body.type || body.replyType || 'auto_reply').trim(),
+              String(body.source || '').trim(),
+              String(body.customerMessage || '').trim(),
+              String(body.replyText || '').trim(),
+              String(body.reason || '').trim()
+            );
+          const created = db.prepare('SELECT * FROM reply_logs WHERE id = ?').get(info.lastInsertRowid);
+          sendJson(res, 201, { ok: true, log: created });
+          return;
         }
 
         // CONFIG

@@ -2,6 +2,6 @@ node_modules/
 backend/data/*.db
 backend/data/*.db-wal
 backend/data/*.db-shm
-auto-tik/.gemini/
+extension/.gemini/
 .DS_Store
 Thumbs.db

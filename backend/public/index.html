@@ -28,6 +28,12 @@
           </svg>
           <span>Đơn hàng &amp; Đơn đổi</span>
         </button>
+        <button class="nav-item" type="button" data-view="replies">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Lịch sử trả lời</span>
+        </button>
         <button class="nav-item" type="button" data-view="products">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
             <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
@@ -52,6 +58,10 @@
         <div class="stat-line">
           <span>Đơn lưu trữ</span>
           <strong id="statOrders" class="num">0</strong>
+        </div>
+        <div class="stat-line">
+          <span>Đã trả lời</span>
+          <strong id="statReplies" class="num">0</strong>
         </div>
       </div>
     </aside>
@@ -122,12 +132,63 @@
         </div>
       </section>
 
-      <!-- VIEW 2: PRODUCTS -->
+      <!-- VIEW 2: REPLIES LOG -->
+      <section id="view-replies" class="view">
+        <header class="page-head">
+          <div>
+            <h1>Lịch sử trả lời khách hàng</h1>
+            <p class="page-desc">Theo dõi các khách hàng trên TikTok Shop và Meta Fanpage mà AutoSocial đã trả lời hoặc chuyển nhân viên.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="replySummaryText" class="hint-text"></span>
+            <button id="refreshRepliesBtn" class="btn btn-secondary" type="button">Làm mới</button>
+          </div>
+        </header>
+
+        <div class="toolbar">
+          <input type="text" id="replySearch" placeholder="Tìm theo tên khách, nội dung tin nhắn, câu trả lời..." />
+          <select id="replyChannelFilter">
+            <option value="">Tất cả kênh</option>
+            <option value="TikTok">TikTok</option>
+            <option value="Meta">Meta</option>
+          </select>
+          <select id="replyTypeFilter">
+            <option value="">Tất cả trạng thái</option>
+            <option value="auto_reply">Đã gửi Auto</option>
+            <option value="copilot_suggest">Gợi ý Copilot</option>
+            <option value="handoff">Chuyển nhân viên</option>
+            <option value="error">Lỗi</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Kênh</th>
+                <th>Khách hàng</th>
+                <th>Loại / Nguồn</th>
+                <th>Tin nhắn khách</th>
+                <th>Nội dung trả lời / Lý do</th>
+              </tr>
+            </thead>
+            <tbody id="repliesTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 3: PRODUCTS -->
       <section id="view-products" class="view">
         <header class="page-head">
           <div>
             <h1>Sản phẩm &amp; Biến thể</h1>
             <p class="page-desc">Kho dữ liệu sản phẩm, màu sắc, size và tồn kho dùng chung cho Extension.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <input type="file" id="tiktokXlsxInput" accept=".xlsx" style="display:none;" />
+            <button type="button" id="importTiktokBtn" class="btn btn-primary">Import Excel TikTok (.xlsx)</button>
+            <span id="importTiktokStatus" class="hint-text"></span>
           </div>
         </header>
 
@@ -154,6 +215,7 @@
           <table>
             <thead>
               <tr>
+                <th>Ảnh</th>
                 <th>SKU</th>
                 <th>Tên sản phẩm</th>
                 <th>Màu sắc</th>

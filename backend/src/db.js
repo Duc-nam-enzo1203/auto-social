@@ -22,6 +22,8 @@ db.exec(`
     sizes TEXT DEFAULT '',
     price INTEGER DEFAULT 0,
     stock INTEGER DEFAULT 0,
+    image_url TEXT DEFAULT '',
+    size_chart_url TEXT DEFAULT '',
     updated_at TEXT DEFAULT (datetime('now', 'localtime'))
   );
 
@@ -52,7 +54,32 @@ db.exec(`
     value TEXT NOT NULL,
     updated_at TEXT DEFAULT (datetime('now', 'localtime'))
   );
+
+  CREATE TABLE IF NOT EXISTS reply_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel TEXT NOT NULL DEFAULT 'TikTok',
+    conversation_id TEXT DEFAULT '',
+    customer_name TEXT DEFAULT '',
+    reply_type TEXT NOT NULL DEFAULT 'auto_reply',
+    source TEXT DEFAULT '',
+    customer_message TEXT DEFAULT '',
+    reply_text TEXT DEFAULT '',
+    reason TEXT DEFAULT '',
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_reply_logs_channel ON reply_logs(channel);
+  CREATE INDEX IF NOT EXISTS idx_reply_logs_created ON reply_logs(created_at);
 `);
+
+// Migrate existing DBs if image_url / size_chart_url columns are missing
+const prodCols = db.prepare("PRAGMA table_info(products)").all().map((c) => c.name);
+if (!prodCols.includes('image_url')) {
+  db.exec("ALTER TABLE products ADD COLUMN image_url TEXT DEFAULT ''");
+}
+if (!prodCols.includes('size_chart_url')) {
+  db.exec("ALTER TABLE products ADD COLUMN size_chart_url TEXT DEFAULT ''");
+}
 
 // Seed default config & Dream Tears catalog if empty
 const existingKey = db.prepare("SELECT value FROM workspace_config WHERE key = 'apiKey'").get();
