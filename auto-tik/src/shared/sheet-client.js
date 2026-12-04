@@ -1,0 +1,131 @@
+/**
+ * Google Sheet Client (via Google Apps Script Web App URL).
+ * Supports connection ping, duplicate check, and appending new/exchange orders.
+ */
+
+const DEFAULT_TIMEOUT_MS = 10000;
+
+function isValidWebAppUrl(url) {
+  return typeof url === 'string' && /^https:\/\/script\.google(?:usercontent)?\.com\//.test(url.trim());
+}
+
+async function fetchWithTimeout(fetchFn, url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(url, {
+      ...options,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Tests the Google Apps Script Web App connection.
+ * @param {string} webAppUrl
+ * @param {Function} [fetchFn]
+ * @returns {Promise<{ ok: boolean, error?: string, sheetName?: string, rows?: number }>}
+ */
+export async function testSheetConnection(webAppUrl, fetchFn = fetch) {
+  const url = String(webAppUrl || '').trim();
+  if (!isValidWebAppUrl(url)) {
+    return { ok: false, error: 'URL Google Apps Script không hợp lệ (cần bắt đầu bằng https://script.google.com/).' };
+  }
+  try {
+    const pingUrl = `${url}${url.includes('?') ? '&' : '?'}action=ping`;
+    const data = await fetchWithTimeout(fetchFn, pingUrl, { method: 'GET' });
+    if (!data?.ok) {
+      return { ok: false, error: data?.error || 'Apps Script trả về lỗi.' };
+    }
+    return { ok: true, sheetName: data.sheetName, rows: data.rows };
+  } catch (err) {
+    return { ok: false, error: err?.name === 'AbortError' ? 'Timeout kết nối Google Sheet.' : String(err?.message || err) };
+  }
+}
+
+/**
+ * Checks if an open order/exchange already exists for the given customerId, phone, or platformOrderId.
+ * @param {string} webAppUrl
+ * @param {{ customerId?: string, phone?: string, platformOrderId?: string }} query
+ * @param {Function} [fetchFn]
+ * @returns {Promise<{ ok: boolean, exists: boolean, record?: object, error?: string }>}
+ */
+export async function checkExistingOrder(webAppUrl, query = {}, fetchFn = fetch) {
+  const url = String(webAppUrl || '').trim();
+  if (!isValidWebAppUrl(url)) {
+    return { ok: false, exists: false, error: 'missing_or_invalid_sheet_url' };
+  }
+  try {
+    const data = await fetchWithTimeout(fetchFn, url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'checkExisting',
+        customerId: String(query.customerId || '').trim(),
+        phone: String(query.phone || '').trim(),
+        platformOrderId: String(query.platformOrderId || '').trim(),
+      }),
+    });
+    return {
+      ok: Boolean(data?.ok),
+      exists: Boolean(data?.exists),
+      record: data?.record || null,
+      error: data?.error,
+    };
+  } catch (err) {
+    return { ok: false, exists: false, error: String(err?.message || err) };
+  }
+}
+
+/**
+ * Appends a new order or exchange order row to Google Sheet (with server-side dedup).
+ * @param {string} webAppUrl
+ * @param {object} orderRow
+ * @param {Function} [fetchFn]
+ * @returns {Promise<{ ok: boolean, created?: boolean, duplicate?: boolean, record?: object, error?: string }>}
+ */
+export async function appendOrderToSheet(webAppUrl, orderRow = {}, fetchFn = fetch) {
+  const url = String(webAppUrl || '').trim();
+  if (!isValidWebAppUrl(url)) {
+    return { ok: false, error: 'missing_or_invalid_sheet_url' };
+  }
+  try {
+    const payload = {
+      action: 'appendOrder',
+      channel: orderRow.channel || '',
+      orderType: orderRow.orderType || 'Đơn đổi',
+      customerId: String(orderRow.customerId || '').trim(),
+      customerName: String(orderRow.customerName || '').trim(),
+      phone: String(orderRow.phone || '').trim(),
+      address: String(orderRow.address || '').trim(),
+      platformOrderId: String(orderRow.platformOrderId || '').trim(),
+      itemSpec: String(orderRow.itemSpec || '').trim(),
+      note: String(orderRow.note || '').trim(),
+      status: orderRow.status || 'Chờ xử lý',
+      allowDuplicate: Boolean(orderRow.allowDuplicate),
+    };
+
+    const data = await fetchWithTimeout(fetchFn, url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+    });
+    return {
+      ok: Boolean(data?.ok),
+      created: Boolean(data?.created),
+      duplicate: Boolean(data?.duplicate),
+      record: data?.record || null,
+      rowNumber: data?.rowNumber,
+      error: data?.error,
+    };
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}

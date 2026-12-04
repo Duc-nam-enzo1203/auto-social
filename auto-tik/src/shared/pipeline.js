@@ -1,0 +1,603 @@
+/**
+ * Shared Pure Decision Pipeline for AutoTik.
+ * Used identically by both background/service-worker.js and tests/eval-harness.mjs
+ * so test results always match production behavior.
+ */
+
+import { evaluateHandoff, matchRule } from './rules-engine.js';
+import { searchKnowledgeBase } from './local-kb.js';
+import { adviseSize } from './size-advisor.js';
+import {
+  adviseOrderStatus,
+  extractOrderDetails,
+  isDeliveryQuery,
+  isExchangeOrderInChat,
+} from './order-advisor.js';
+import { adviseJtOrder } from './jt-advisor.js';
+import { enforceChannelPolicy } from './policy-guard.js';
+
+export function getConversationHistoryState(messages = []) {
+  if (!Array.isArray(messages)) {
+    return {
+      alreadyConfirmedExchange: false,
+      alreadyReceivedTagPhoto: false,
+      alreadyAskedForTagPhoto: false,
+    };
+  }
+  const prior = messages.slice(0, -1);
+  return {
+    alreadyConfirmedExchange: prior.some(
+      (m) => m.sender === 'shop' && /(đổi size thành công|ghi nhận thông tin đơn đổi|đã ghi nhận đổi sang size)/i.test(m.text || '')
+    ),
+    alreadyReceivedTagPhoto: prior.some(
+      (m) =>
+        (m.sender === 'shop' && /đã nhận được ảnh/i.test(m.text || '')) ||
+        (m.sender === 'customer' && Boolean(m.hasMedia))
+    ),
+    alreadyAskedForTagPhoto: prior.some(
+      (m) => m.sender === 'shop' && /(tem mác|nguyên tem)/i.test(m.text || '')
+    ),
+  };
+}
+
+export function evaluateExchangeFollowup(
+  messages = [],
+  lastCustomerMessage = '',
+  hasMediaOnly = false,
+  hasTrailingMedia = false,
+  productContext = ''
+) {
+  if (!Array.isArray(messages) || messages.length < 2) return null;
+
+  const normMsg = (lastCustomerMessage || '').toLowerCase().trim();
+  if (/(chưa tới|chưa nhận|giao hàng|ship|hôm rồi|ngày rồi|lâu quá|bao lâu|bao giờ|khi nào|mấy ngày|hoàn|hủy|huỷ)/i.test(normMsg)) {
+    return null;
+  }
+
+  const historyState = getConversationHistoryState(messages);
+  const sizeMatch = normMsg.match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
+  const mentionsTargetSize = Boolean(sizeMatch);
+  const isPureSizeAck = /^(?:dạ|vâng|ok|đổi(?:\s*sang)?)?\s*(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?:\s*(?:ạ|nha|nhé|nhá))*[.!?]*$/iu.test(
+    normMsg
+  );
+
+  // If exchange was ALREADY confirmed earlier and customer just repeats/confirms size (e.g. "Sz s ạ")
+  if (historyState.alreadyConfirmedExchange && isPureSizeAck && sizeMatch) {
+    const chosenSize = sizeMatch[1].toUpperCase();
+    return {
+      source: 'Policy: Nhắc lại xác nhận đổi size',
+      replyText: `Dạ vâng, shop đã ghi nhận đổi sang size ${chosenSize} cho mình rồi ạ! Mình vui lòng đợi đơn vị vận chuyển giao đổi nhận sản phẩm mới giúp shop nhé ạ.`,
+    };
+  }
+
+  // Only inspect the most recent 4 messages before the current customer turn
+  const startIdx = Math.max(0, messages.length - 5);
+  let lastAskPhotoIdx = -1;
+  let askedWhichSize = false;
+
+  for (let i = messages.length - 2; i >= startIdx; i--) {
+    const m = messages[i];
+    if (m.sender !== 'shop') continue;
+    const t = (m.text || '').toLowerCase();
+    if (t.includes('đổi size thành công') || t.includes('ghi nhận thông tin đơn đổi')) {
+      break;
+    }
+    if (lastAskPhotoIdx === -1 && (t.includes('tem mác') || t.includes('nguyên tem') || t.includes('xin ảnh'))) {
+      lastAskPhotoIdx = i;
+    }
+    if (t.includes('đổi size gì') || t.includes('đổi sang size')) {
+      askedWhichSize = true;
+    }
+  }
+
+  if (lastAskPhotoIdx === -1 && !askedWhichSize) return null;
+
+  const isShortAck = /^(đây|đây ạ|đây shop|gửi shop|em gửi|mình gửi|ảnh đây|ok|dạ|vâng)\b/i.test(normMsg);
+  const isShortPhotoMessage = hasMediaOnly || (hasTrailingMedia && normMsg.length <= 35);
+
+  if (askedWhichSize && mentionsTargetSize) {
+    return {
+      source: 'Policy: Xác nhận đổi size',
+      replyText:
+        'Dạ, shop đã hỗ trợ đổi size thành công cho mình rồi ạ, hiện tại bộ phận xử lý đổi trả của shop đang hơi quá tải do lượng đơn tăng cao nên thời gian kiểm tra và xử lý có thể chậm hơn bình thường một chút ạ. Mong bạn thông cảm và chờ shop thêm nhé. Mình vui lòng đợi đơn hàng mới ship giao và đổi trả nhận sản phẩm size mới lại và không cần thao tác hoàn hàng, lưu ý chính sách đổi trả bên shop không nhận hỗ trợ phí vận chuyển nha ạ.',
+    };
+  }
+
+  // Customer answered "E muốn đổi sz bé e cao 1m65 nặng 62kg" without specifying S/M/L/XL letter
+  if (askedWhichSize && !mentionsTargetSize && /(sz bé|size bé|nhỏ hơn|to hơn|lớn hơn|\d{2,3}\s*kg|1m\d{1,2})/i.test(normMsg)) {
+    const sizeHint = adviseSize(lastCustomerMessage, productContext);
+    const suggested = sizeHint.matched ? sizeHint.reply : '';
+    return {
+      source: 'Policy: Gợi ý size cần đổi',
+      replyText: suggested
+        ? `${suggested} Bạn xác nhận giúp shop muốn đổi sang đúng size nào (S, M, L hay XL) để shop chốt hỗ trợ đổi cho mình luôn nhé ạ!`
+        : 'Dạ bạn nhắn giúp shop chính xác tên size bạn muốn đổi (S, M, L hay XL) để shop chốt hỗ trợ đổi size cho mình luôn nhé ạ!',
+    };
+  }
+
+  if (lastAskPhotoIdx >= 0 && !historyState.alreadyReceivedTagPhoto && isShortPhotoMessage) {
+    if (mentionsTargetSize) {
+      return {
+        source: 'Policy: Xác nhận đổi size',
+        replyText:
+          'Dạ, shop đã hỗ trợ đổi size thành công cho mình rồi ạ, hiện tại bộ phận xử lý đổi trả của shop đang hơi quá tải do lượng đơn tăng cao nên thời gian kiểm tra và xử lý có thể chậm hơn bình thường một chút ạ. Mong bạn thông cảm và chờ shop thêm nhé. Mình vui lòng đợi đơn hàng mới ship giao và đổi trả nhận sản phẩm size mới lại và không cần thao tác hoàn hàng, lưu ý chính sách đổi trả bên shop không nhận hỗ trợ phí vận chuyển nha ạ.',
+      };
+    }
+    return {
+      source: 'Policy: Hỏi size cần đổi',
+      replyText: 'Dạ shop đã nhận được ảnh rồi ạ. Bạn muốn đổi sang size gì để shop hỗ trợ mình nhé ạ?',
+    };
+  }
+
+  if (lastAskPhotoIdx >= 0 && !historyState.alreadyReceivedTagPhoto && !isShortPhotoMessage && isShortAck) {
+    return {
+      source: 'Policy: Nhắc gửi ảnh tem mác',
+      replyText:
+        'Dạ hiện shop chưa thấy hình ảnh gửi kèm ạ. Mình vui lòng gửi giúp shop ảnh sản phẩm còn nguyên tem mác để shop kiểm tra và hỗ trợ đổi size cho mình nhé ạ!',
+    };
+  }
+
+  return null;
+}
+
+export function buildSafeReplyResponse(res, customerMessage, channel = 'tiktok') {
+  const policyCheck = enforceChannelPolicy(res.replyText, channel);
+  const safeText = policyCheck.replyText;
+  const source =
+    policyCheck.reasons.length > 0
+      ? `${res.logEntry?.source || res.source} [Đã lọc chính sách ${channel === 'meta' ? 'Meta' : 'TikTok'}]`
+      : res.logEntry?.source || res.source;
+
+  return {
+    ...res,
+    replyText: safeText,
+    logEntry: {
+      ...res.logEntry,
+      source,
+      customerMessage: customerMessage || res.logEntry?.customerMessage || '',
+      replyText: safeText,
+    },
+  };
+}
+
+/**
+ * Runs the full decision pipeline for a customer conversation.
+ */
+export async function runConversationPipeline({
+  payload,
+  settings,
+  rules = [],
+  kbChunks = [],
+  learnedExamples = [],
+  messageHash = '',
+  generateAiReply = null,
+  lookupJtOrder = null,
+  syncOrderToSheet = null,
+}) {
+  const {
+    channel = 'tiktok',
+    conversationId,
+    customerId = '',
+    customerName = 'Khách hàng',
+    phone = '',
+    address = '',
+    messages = [],
+    lastCustomerMessage = '',
+    hasMediaOnly = false,
+    hasTrailingMedia = false,
+    imageUrls = [],
+    productContext = '',
+    orderContext = '',
+  } = payload || {};
+
+  const orderDetails = extractOrderDetails(orderContext);
+  const effectiveCustomerId = customerId || conversationId || '';
+  const historyState = getConversationHistoryState(messages);
+
+  // 0.1 Meta Fanpage: capture new order or exchange order into Google Sheet when phone + address are provided
+  if (channel === 'meta' && typeof syncOrderToSheet === 'function' && !isDeliveryQuery(lastCustomerMessage)) {
+    const msgPhoneMatch = (lastCustomerMessage || '').match(/(?:\+?84|0)(?:[\s.\-_]*\d){8,10}/);
+    const effectivePhone = phone || (msgPhoneMatch ? msgPhoneMatch[0].replace(/[\s.\-_]/g, '') : '');
+    const effectiveAddress =
+      address ||
+      (/(?:địa chỉ|số\s+\d+|phường|xã|quận|huyện|tp\.|thành phố|tỉnh)/i.test(lastCustomerMessage || '')
+        ? lastCustomerMessage
+        : '');
+    const hasOrderOrExchangeIntent = messages.some((m) =>
+      /(đặt|mua|chốt|lên đơn|gửi về|đổi|sđt|địa chỉ)/i.test(m?.text || '')
+    );
+
+    if (effectivePhone && effectiveAddress && hasOrderOrExchangeIntent) {
+      const orderType = isExchangeOrderInChat(messages) ? 'Đơn đổi' : 'Đơn mới';
+      const sheetRes = await syncOrderToSheet({
+        channel: 'Meta',
+        orderType,
+        customerId: effectiveCustomerId,
+        customerName,
+        phone: effectivePhone,
+        address: effectiveAddress,
+        platformOrderId: '',
+        itemSpec: productContext || '',
+        note: lastCustomerMessage,
+      }).catch(() => null);
+
+      if (sheetRes?.created) {
+        const confirmReply =
+          orderType === 'Đơn đổi'
+            ? 'Dạ shop đã ghi nhận đầy đủ thông tin đơn đổi của mình rồi ạ! Shop sẽ lên đơn qua J&T Express và gửi đổi cho mình trong thời gian sớm nhất nhé ạ.'
+            : 'Dạ shop đã ghi nhận thông tin đặt hàng của mình rồi ạ! Shop sẽ lên đơn và gửi qua J&T Express cho mình trong thời gian sớm nhất nhé ạ.';
+        return buildSafeReplyResponse(
+          {
+            action: 'reply',
+            source: 'sheet_order_capture',
+            replyText: confirmReply,
+            conversationId,
+            messageHash,
+            logEntry: {
+              type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+              source: `Google Sheet (${orderType})`,
+              conversationId,
+              customerName,
+              customerMessage: lastCustomerMessage,
+              replyText: confirmReply,
+            },
+          },
+          lastCustomerMessage,
+          channel
+        );
+      }
+    }
+  }
+
+  // 0. Size-exchange multi-turn follow-up
+  const exchangeFollowup = evaluateExchangeFollowup(
+    messages,
+    lastCustomerMessage,
+    hasMediaOnly,
+    hasTrailingMedia,
+    productContext
+  );
+  if (exchangeFollowup) {
+    if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && typeof syncOrderToSheet === 'function') {
+      const sizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
+      const targetSize = sizeMatch ? sizeMatch[1].toUpperCase() : '';
+      await syncOrderToSheet({
+        channel: channel === 'meta' ? 'Meta' : 'TikTok',
+        orderType: 'Đơn đổi',
+        customerId: effectiveCustomerId,
+        customerName,
+        phone,
+        address,
+        platformOrderId: orderDetails.orderId,
+        itemSpec: [orderDetails.itemSpec, targetSize ? `Đổi sang size ${targetSize}` : ''].filter(Boolean).join(' | '),
+        note: lastCustomerMessage,
+      }).catch(() => {});
+    }
+
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'rule',
+        ruleName: exchangeFollowup.source,
+        replyText: exchangeFollowup.replyText,
+        shouldStar: exchangeFollowup.source === 'Policy: Xác nhận đổi size',
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: exchangeFollowup.source,
+          conversationId,
+          customerName,
+          customerMessage: lastCustomerMessage || '[Hình ảnh / Media]',
+          replyText: exchangeFollowup.replyText,
+        },
+      },
+      lastCustomerMessage || '[Hình ảnh / Media]',
+      channel
+    );
+  }
+
+  // 1. Static Human Handoff conditions
+  const handoffCheck = evaluateHandoff({
+    lastMessageText: lastCustomerMessage,
+    hasMediaOnly,
+    handoffKeywords: settings.handoffKeywords,
+    handoffOnMediaOnly: settings.handoffOnMediaOnly,
+  });
+  if (handoffCheck.shouldHandoff) {
+    return { action: 'handoff', reason: handoffCheck.reason };
+  }
+
+  // 1.2 Logistics ticket + delivery delay -> Handoff
+  const hasLogisticsTicket = messages
+    .slice(0, -1)
+    .some((m) => /(phiếu dịch vụ|kho vận|j&t|ghn|ghtk|spx)/i.test(m.text || ''));
+  if (
+    hasLogisticsTicket &&
+    /(chưa tới|chưa nhận|hôm rồi|ngày rồi|lâu quá|giao chậm|ship chậm|vẫn chưa)/i.test(lastCustomerMessage)
+  ) {
+    return {
+      action: 'handoff',
+      reason: 'Khách phản ánh đơn giao chậm sau khi đã tạo phiếu kho vận (cần nhân viên kiểm tra vận đơn)',
+    };
+  }
+
+  // 1.3 Missing items / combo quantity mismatch -> Handoff
+  if (
+    /(combo|bộ|cái|chiếc|đơn).*(nhận được|chỉ có|có mỗi|thiếu)\s*\d+|(nhận được|chỉ có|có mỗi|thiếu)\s*\d+\s*(bộ|cái|chiếc)|thiếu hàng|giao thiếu/i.test(
+      lastCustomerMessage
+    )
+  ) {
+    return {
+      action: 'handoff',
+      reason: 'Khách báo nhận thiếu hàng / thiếu số lượng combo (cần nhân viên kiểm tra đóng gói)',
+    };
+  }
+
+  // 1.5 Size Advisor
+  const sizeAdvice = adviseSize(lastCustomerMessage, productContext);
+  if (sizeAdvice.matched && sizeAdvice.reply) {
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'size_chart',
+        chartName: sizeAdvice.chartName,
+        replyText: sizeAdvice.reply,
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: `Bảng size: ${sizeAdvice.chartName}`,
+          conversationId,
+          customerName,
+          customerMessage: lastCustomerMessage,
+          replyText: sizeAdvice.reply,
+        },
+      },
+      lastCustomerMessage,
+      channel
+    );
+  }
+
+  // 1.7 J&T Express Lookup (for exchange orders or Meta/external orders when phone/orderId is available)
+  const wantsJtLookup =
+    typeof lookupJtOrder === 'function' &&
+    isDeliveryQuery(lastCustomerMessage) &&
+    (isExchangeOrderInChat(messages) || channel === 'meta' || /\b(don doi|don ngoai|j&t|jt)\b/i.test(lastCustomerMessage)) &&
+    Boolean(phone || orderDetails.orderId || effectiveCustomerId);
+
+  if (wantsJtLookup) {
+    const jtResult = await lookupJtOrder({
+      phone,
+      orderId: orderDetails.orderId || '',
+      cacheMinutes: settings.jtCacheMinutes ?? 5,
+    }).catch(() => ({ found: false, authError: true }));
+
+    const jtAdvice = adviseJtOrder(jtResult);
+    if (jtAdvice.matched && jtAdvice.action === 'handoff') {
+      return { action: 'handoff', reason: jtAdvice.handoffReason };
+    }
+    if (jtAdvice.matched && jtAdvice.action === 'reply' && jtAdvice.replyText) {
+      return buildSafeReplyResponse(
+        {
+          action: 'reply',
+          source: 'jt_tracking',
+          replyText: jtAdvice.replyText,
+          conversationId,
+          messageHash,
+          logEntry: {
+            type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+            source: `J&T (${jtAdvice.normalizedStatus})`,
+            conversationId,
+            customerName,
+            customerMessage: lastCustomerMessage,
+            replyText: jtAdvice.replyText,
+          },
+        },
+        lastCustomerMessage,
+        channel
+      );
+    }
+  }
+
+  // 1.8 Order Status Advisor (skip "not yet delivered" if shop already received tag photo or confirmed exchange in chat)
+  const orderAdvice = adviseOrderStatus({ lastCustomerMessage, messages, orderContext });
+  if (
+    orderAdvice.matched &&
+    orderAdvice.reply &&
+    !((historyState.alreadyReceivedTagPhoto || historyState.alreadyConfirmedExchange) && /chưa nhận được hàng/i.test(orderAdvice.reply))
+  ) {
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'order_status',
+        replyText: orderAdvice.reply,
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: `Đơn hàng (${orderAdvice.status})`,
+          conversationId,
+          customerName,
+          customerMessage: lastCustomerMessage,
+          replyText: orderAdvice.reply,
+        },
+      },
+      lastCustomerMessage,
+      channel
+    );
+  }
+
+  // 2. Rules Engine (+ multi-turn KOC context & negation guard for cancel/refund & never repeat tag-photo request)
+  let ruleResult = matchRule(lastCustomerMessage, rules);
+  if (
+    ruleResult.matched &&
+    (ruleResult.rule.id === 'rule-exchange-size' || ruleResult.rule.id === 'rule-change-before-receive') &&
+    (historyState.alreadyReceivedTagPhoto || historyState.alreadyConfirmedExchange)
+  ) {
+    ruleResult = { matched: false };
+  }
+  if (
+    ruleResult.matched &&
+    (ruleResult.rule.id === 'rule-cancel-order' || ruleResult.rule.id === 'rule-refund') &&
+    /(?:không muốn|k muốn|ko muốn|chứ không phải|chứ k phải|chứ ko phải|không phải|đừng)\s+(?:hủy|huỷ|hoàn|trả)/i.test(
+      lastCustomerMessage
+    )
+  ) {
+    ruleResult = { matched: false };
+  }
+  if (!ruleResult.matched && Array.isArray(messages) && messages.length > 1) {
+    const kocRule = rules.find((r) => r.id === 'rule-koc' && r.enabled !== false);
+    const alreadySentKocReply = messages.some(
+      (m) => m.sender === 'shop' && /duyệt KOC|mẫu miễn phí/i.test(m.text || '')
+    );
+    const customerMentionedKocEarlier = messages.some(
+      (m) =>
+        m.sender === 'customer' &&
+        /\b(koc|kol|xin mẫu|booking|hợp tác.*review|kênh em|link kênh)\b/i.test(m.text || '')
+    );
+    if (kocRule && !alreadySentKocReply && customerMentionedKocEarlier) {
+      ruleResult = { matched: true, rule: kocRule, reply: kocRule.reply };
+    }
+  }
+  if (ruleResult.matched) {
+    let replyText = ruleResult.reply;
+    if (ruleResult.rule.id === 'rule-defect-wrong-item' && hasTrailingMedia) {
+      replyText =
+        'Dạ, shop rất xin lỗi mình vì sự cố hàng lỗi/gửi nhầm mẫu ạ! Shop đã nhận được hình ảnh mình gửi, trường hợp này mình muốn đổi về đúng sản phẩm như trên mẫu sẽ hoàn toàn KHÔNG mất phí đổi ạ. Nhân viên shop đang kiểm tra và hỗ trợ đổi miễn phí ngay cho mình nhé ạ!';
+    }
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'rule',
+        ruleId: ruleResult.rule.id,
+        ruleName: ruleResult.rule.name,
+        replyText,
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: `Rule: ${ruleResult.rule.name}`,
+          conversationId,
+          customerName,
+          customerMessage: lastCustomerMessage,
+          replyText,
+        },
+      },
+      lastCustomerMessage,
+      channel
+    );
+  }
+
+  // 2.5 Local Knowledge-Base (skip on clarifications; require >= 0.88 when Gemini AI is active)
+  const isClarification =
+    /^(không|k\b|ko\b|ý mình|ý em|nhầm|không phải|k phải)/i.test((lastCustomerMessage || '').trim()) ||
+    /(chứ không phải|chứ k phải|chứ ko phải)/i.test(lastCustomerMessage || '');
+
+  const hasGemini = Boolean(settings.useGeminiFallback && settings.geminiApiKey);
+  if (settings.useLocalKb !== false && !isClarification) {
+    const minKbScore = hasGemini ? Math.max(settings.kbMinScore ?? 0.45, 0.88) : (settings.kbMinScore ?? 0.45);
+    const kbResult = searchKnowledgeBase(lastCustomerMessage, kbChunks, {
+      productContext,
+      minScore: minKbScore,
+    });
+    const isDuplicateExchangeKb =
+      kbResult.matched &&
+      (historyState.alreadyReceivedTagPhoto || historyState.alreadyConfirmedExchange) &&
+      /(xin ảnh.*tem mác|chưa nhận được hàng)/i.test(kbResult.answer || '');
+    if (kbResult.matched && kbResult.answer && !isDuplicateExchangeKb) {
+      return buildSafeReplyResponse(
+        {
+          action: 'reply',
+          source: 'local_kb',
+          docName: kbResult.docName,
+          score: kbResult.score,
+          replyText: kbResult.answer,
+          conversationId,
+          messageHash,
+          logEntry: {
+            type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+            source: `Tài liệu: ${kbResult.docName} (${kbResult.score})`,
+            conversationId,
+            customerName,
+            customerMessage: lastCustomerMessage,
+            replyText: kbResult.answer,
+          },
+        },
+        lastCustomerMessage,
+        channel
+      );
+    }
+  }
+
+  // Note: Learned examples are NO LONGER replayed verbatim offline (prevents cross-customer leaks).
+  // They are used exclusively for style/tone guidance in Gemini AI.
+
+  // 3. Google Gemini AI
+  if (!hasGemini || typeof generateAiReply !== 'function') {
+    return {
+      action: 'skip',
+      reason: 'no_rule_and_no_ai',
+      detail: settings.geminiApiKey
+        ? 'Không khớp Rule và đã tắt Gemini fallback'
+        : 'Không khớp Rule và chưa nhập Gemini API Key',
+    };
+  }
+
+  try {
+    const effectiveSettings =
+      channel === 'meta' && (settings.metaConsultationFlow || settings.metaProductCatalog)
+        ? {
+            ...settings,
+            shopFaq: [
+              settings.metaConsultationFlow ? `=== QUY TRÌNH TƯ VẤN META ===\n${settings.metaConsultationFlow}` : '',
+              settings.metaProductCatalog ? `=== DANH MỤC SẢN PHẨM META ===\n${settings.metaProductCatalog}` : '',
+              settings.shopFaq || '',
+            ]
+              .filter(Boolean)
+              .join('\n\n'),
+          }
+        : settings;
+
+    const aiResult = await generateAiReply({
+      apiKey: settings.geminiApiKey,
+      model: settings.geminiModel,
+      settings: effectiveSettings,
+      conversation: { customerName, messages, productContext, orderContext, imageUrls },
+      learnedExamples,
+      kbChunks,
+    });
+
+    if (aiResult.shouldHandoff || !aiResult.reply || aiResult.confidence === 'low') {
+      const reason =
+        aiResult.handoffReason ||
+        (aiResult.confidence === 'low'
+          ? 'Gemini AI đánh giá độ tự tin thấp, cần nhân viên hỗ trợ trực tiếp'
+          : 'Gemini AI đánh giá cần nhân viên hỗ trợ trực tiếp');
+      return { action: 'handoff', reason };
+    }
+
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'gemini',
+        confidence: aiResult.confidence,
+        replyText: aiResult.reply,
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: `Gemini (${settings.geminiModel})`,
+          conversationId,
+          customerName,
+          customerMessage: lastCustomerMessage,
+          replyText: aiResult.reply,
+        },
+      },
+      lastCustomerMessage,
+      channel
+    );
+  } catch (err) {
+    return { action: 'error', error: err.message || 'Lỗi gọi Gemini API' };
+  }
+}
