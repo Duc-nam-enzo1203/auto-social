@@ -1,0 +1,487 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum Role {
+  ADMIN
+  MARKETING
+}
+
+enum KocStatus {
+  POTENTIAL
+  CONTACTED
+  ACTIVE
+  PAUSED
+}
+
+enum CampaignStatus {
+  DRAFT
+  RUNNING
+  ENDED
+}
+
+enum MemberStatus {
+  INVITED
+  SAMPLE_SENT
+  CONTENT_POSTED
+  DONE
+  CANCELLED
+}
+
+enum OrderStatus {
+  NEW
+  CONFIRMED
+  SHIPPING
+  DELIVERED
+  CANCELLED
+  RETURNED
+}
+
+enum IssueType {
+  COMPLAINT
+  SWAP
+  RETURN
+}
+
+enum IssueStatus {
+  OPEN
+  PROCESSING
+  RESOLVED
+  REJECTED
+}
+
+enum CustomerType {
+  RETAIL
+  WHOLESALE
+}
+
+enum CampaignMetric {
+  MONTHLY_REVENUE
+  MONTHLY_ORDERS
+  TOTAL_REVENUE
+}
+
+enum OccasionType {
+  BIRTHDAY
+  HOLIDAY
+  SALE
+}
+
+enum Audience {
+  KOC
+  CUSTOMER
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique
+  passwordHash String
+  name         String
+  email        String?
+  role         Role     @default(MARKETING)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customers     Customer[]
+  orders        Order[]
+  issues        OrderIssue[]
+  kocs          Koc[]
+  notifications Notification[]
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+model KocCategory {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  description String?
+  kocs        Koc[]
+}
+
+/// Shop's own rating of a KOC (e.g. strong / weak), managed by users.
+model KocLevel {
+  id        Int    @id @default(autoincrement())
+  name      String @unique
+  tone      String @default("neutral")
+  sortOrder Int    @default(0)
+  kocs      Koc[]
+}
+
+model Koc {
+  id           Int        @id @default(autoincrement())
+  platform     String     @default("TIKTOK")
+  channelId    String
+  profileUrl   String?
+  tiktokUid    String?
+  nickname     String
+  avatarPath   String?
+  bio          String?
+  followers    Int        @default(0)
+  following    Int        @default(0)
+  likes        BigInt     @default(0)
+  videos       Int        @default(0)
+  verified     Boolean    @default(false)
+  region       String?
+  phone        String?
+  email        String?
+  zalo         String?
+  address      String?
+  birthday     DateTime?
+  notes        String?
+  status       KocStatus  @default(POTENTIAL)
+  categoryId   Int?
+  category     KocCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  levelId      Int?
+  level        KocLevel?  @relation(fields: [levelId], references: [id], onDelete: SetNull)
+  ownerId      Int?
+  owner        User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  lastSyncedAt DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  memberships KocCampaignMember[]
+  orders      Order[]
+  shopVideos  KocVideo[]
+
+  @@unique([platform, channelId])
+  @@index([status])
+  @@index([categoryId])
+  @@index([levelId])
+}
+
+model KocCampaign {
+  id             Int            @id @default(autoincrement())
+  name           String
+  type           String         @default("SAMPLE")
+  description    String?
+  products       String?
+  startDate      DateTime?
+  endDate        DateTime?
+  status         CampaignStatus @default(DRAFT)
+  commissionRate Float?
+  budget         Int?
+  /// Value of one sample package and shipping per KOC; sample cost = (samplePrice + shippingFee) × KOCs sent.
+  samplePrice    Int?
+  shippingFee    Int?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  members        KocCampaignMember[]
+  tiktokProducts KocCampaignProduct[]
+}
+
+model KocCampaignMember {
+  id            Int          @id @default(autoincrement())
+  campaignId    Int
+  campaign      KocCampaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  kocId         Int
+  koc           Koc          @relation(fields: [kocId], references: [id], onDelete: Cascade)
+  status        MemberStatus @default(INVITED)
+  sampleProduct String?
+  sampleSentAt  DateTime?
+  trackingCode  String?
+  videoUrl      String?
+  gmv           Int          @default(0)
+  ordersCount   Int          @default(0)
+  cost          Int          @default(0)
+  note          String?
+  /// Filled from imported TikTok video reports; null until the first sync matched a video.
+  videoCount    Int          @default(0)
+  views         Int          @default(0)
+  syncedAt      DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  samples       KocMemberSample[]
+
+  @@unique([campaignId, kocId])
+}
+
+/// A product sent to a KOC as a sample. Label and value are snapshots taken when assigned.
+model KocMemberSample {
+  id        Int               @id @default(autoincrement())
+  memberId  Int
+  member    KocCampaignMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  productId Int?
+  product   Product?          @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantId Int?
+  variant   ProductVariant?   @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  label     String
+  quantity  Int               @default(1)
+  unitValue Int               @default(0)
+
+  @@index([memberId])
+  @@index([variantId])
+}
+
+/// Shop products seen in TikTok Seller Center reports, keyed by TikTok product ID.
+model TiktokProduct {
+  id        String               @id
+  name      String
+  updatedAt DateTime             @updatedAt
+  campaigns KocCampaignProduct[]
+}
+
+model KocCampaignProduct {
+  campaignId Int
+  campaign   KocCampaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  productId  String
+  product    TiktokProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, productId])
+}
+
+/// A KOC video that carries shop products, from the Seller Center "Video Performance List" export.
+model KocVideo {
+  id         String         @id
+  kocId      Int
+  koc        Koc            @relation(fields: [kocId], references: [id], onDelete: Cascade)
+  caption    String?
+  postedAt   DateTime
+  /// Comma-wrapped product IDs (",id1,id2,") for substring matching.
+  productIds String
+  updatedAt  DateTime       @updatedAt
+  stats      KocVideoStat[]
+
+  @@index([kocId, postedAt])
+}
+
+/// Metrics of one video within one report date range (inclusive days).
+model KocVideoStat {
+  id            Int      @id @default(autoincrement())
+  videoId       String
+  video         KocVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  periodStart   DateTime
+  periodEnd     DateTime
+  views         Int      @default(0)
+  productClicks Int      @default(0)
+  orders        Int      @default(0)
+  itemsSold     Int      @default(0)
+  gmv           Int      @default(0)
+
+  @@unique([videoId, periodStart, periodEnd])
+}
+
+model TiktokReportImport {
+  id          Int      @id @default(autoincrement())
+  periodStart DateTime
+  periodEnd   DateTime
+  rows        Int
+  videos      Int
+  kocs        Int
+  userId      Int?
+  createdAt   DateTime @default(now())
+}
+
+model Customer {
+  id        Int          @id @default(autoincrement())
+  name      String
+  phone     String?
+  email     String?
+  birthday  DateTime?
+  address   String?
+  type      CustomerType @default(RETAIL)
+  source    String?
+  note      String?
+  /// Manual adjustment added to points earned from orders (can be negative).
+  bonusPoints Int        @default(0)
+  ownerId   Int
+  owner     User         @relation(fields: [ownerId], references: [id])
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  orders Order[]
+  issues OrderIssue[]
+
+  @@index([ownerId])
+  @@index([phone])
+}
+
+/// Loyalty tier reached at `minPoints`; members get `discountPercent` off every order.
+model LoyaltyTier {
+  id              Int      @id @default(autoincrement())
+  name            String
+  minPoints       Int
+  discountPercent Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([minPoints])
+}
+
+model CustomerCampaign {
+  id           Int            @id @default(autoincrement())
+  name         String
+  description  String?
+  metric       CampaignMetric @default(MONTHLY_REVENUE)
+  threshold    Int
+  reward       String
+  customerType CustomerType?
+  startDate    DateTime?
+  endDate      DateTime?
+  active       Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+}
+
+model Order {
+  id            Int         @id @default(autoincrement())
+  code          String      @unique
+  orderDate     DateTime
+  customerId    Int?
+  customer      Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName  String
+  phone         String?
+  address       String?
+  channel       String      @default("Facebook")
+  paymentMethod String      @default("COD")
+  status        OrderStatus @default(NEW)
+  subtotal      Int         @default(0)
+  shippingFee   Int         @default(0)
+  discount      Int         @default(0)
+  total         Int         @default(0)
+  kocId         Int?
+  koc           Koc?        @relation(fields: [kocId], references: [id], onDelete: SetNull)
+  isKoc         Boolean     @default(false)
+  isWholesale   Boolean     @default(false)
+  /// Exchange/return shipment: tracked apart from sales revenue.
+  isExchange    Boolean     @default(false)
+  /// Fee charged to the customer for the exchange (DT20 = 20.000).
+  exchangeFee   Int         @default(0)
+  ownerId       Int
+  owner         User        @relation(fields: [ownerId], references: [id])
+  note          String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  items  OrderItem[]
+  issues OrderIssue[]
+
+  @@index([orderDate])
+  @@index([ownerId])
+  @@index([status])
+}
+
+model OrderItem {
+  id          Int             @id @default(autoincrement())
+  orderId     Int
+  order       Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  variantId   Int?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  productName String
+  sku         String?
+  quantity    Int             @default(1)
+  price       Int             @default(0)
+
+  @@index([variantId])
+}
+
+model Product {
+  id             Int              @id @default(autoincrement())
+  /// TikTok Shop product ID, when the product exists on TikTok.
+  tiktokId       String?          @unique
+  name           String
+  category       String?
+  brand          String?
+  status         String?
+  imageUrl       String?
+  imageUrls      String?
+  sizeChartUrl   String?
+  /// Default wholesale price for every variant without its own.
+  wholesalePrice Int?
+  note           String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  variants       ProductVariant[]
+  samples        KocMemberSample[]
+
+  @@index([name])
+}
+
+model ProductVariant {
+  id             Int         @id @default(autoincrement())
+  productId      Int
+  product        Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tiktokSkuId    String?     @unique
+  sellerSku      String?
+  /// Variation label, e.g. "Đen, XL". Empty for single-variant products.
+  name           String      @default("")
+  price          Int         @default(0)
+  /// Overrides Product.wholesalePrice when set.
+  wholesalePrice Int?
+  stock          Int         @default(0)
+  sortOrder      Int         @default(0)
+  orderItems     OrderItem[]
+  samples        KocMemberSample[]
+
+  @@index([productId])
+  @@index([sellerSku])
+}
+
+model OrderIssue {
+  id          Int         @id @default(autoincrement())
+  type        IssueType
+  status      IssueStatus @default(OPEN)
+  issueDate   DateTime
+  platform    String      @default("TikTok Shop")
+  orderCode   String
+  orderId     Int?
+  order       Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  customerId  Int?
+  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName String?
+  phone       String?
+  reason      String
+  description String?
+  amount      Int         @default(0)
+  evidenceUrl String?
+  resolution  String?
+  ownerId     Int
+  owner       User        @relation(fields: [ownerId], references: [id])
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+model Occasion {
+  id         Int          @id @default(autoincrement())
+  audience   Audience
+  type       OccasionType
+  name       String
+  month      Int?
+  day        Int?
+  year       Int?
+  daysBefore Int          @default(3)
+  offer      String
+  active     Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refKey    String
+  kind      String
+  title     String
+  body      String
+  link      String?
+  eventDate DateTime?
+  read      Boolean   @default(false)
+  emailedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, refKey])
+  @@index([userId, read])
+}

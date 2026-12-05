@@ -773,6 +773,40 @@
     return false;
   }
 
+  async function attachImages(attachments = []) {
+    if (!Array.isArray(attachments) || attachments.length === 0) return { ok: true, count: 0 };
+    try {
+      const dt = new DataTransfer();
+      for (const att of attachments) {
+        if (!att?.dataUrl) continue;
+        const resp = await fetch(att.dataUrl);
+        const blob = await resp.blob();
+        const file = new File([blob], att.fileName || 'product.jpg', { type: att.mimeType || blob.type || 'image/jpeg' });
+        dt.items.add(file);
+      }
+      if (dt.files.length === 0) return { ok: false, count: 0 };
+
+      const fileInput =
+        document.querySelector('input[type="file"][accept*="image"]') ||
+        document.querySelector('input[type="file"]');
+      if (fileInput) {
+        fileInput.files = dt.files;
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, count: dt.files.length };
+      }
+
+      const inputEl = queryFirst(activeSelectors.chatInput, document);
+      if (inputEl) {
+        inputEl.focus();
+        inputEl.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+        return { ok: true, count: dt.files.length };
+      }
+      return { ok: false, count: 0 };
+    } catch {
+      return { ok: false, count: 0 };
+    }
+  }
+
   ns.domAdapter = {
     setCustomSelectors,
     getUnreadConversations,
@@ -782,6 +816,7 @@
     getChatInputValue,
     waitForConversationSwitch,
     fillChatInput,
+    attachImages,
     clickSendButton,
     starActiveConversation,
     diagnoseSelectors,

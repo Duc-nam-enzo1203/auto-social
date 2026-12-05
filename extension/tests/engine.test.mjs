@@ -28,6 +28,7 @@ import { extractOrderDetails } from '../src/shared/order-advisor.js';
 import { testSheetConnection, checkExistingOrder, appendOrderToSheet } from '../src/shared/sheet-client.js';
 import { testBackendConnection, syncOrderToBackend, searchBackendProducts } from '../src/shared/backend-client.js';
 import { adviseJtOrder, normalizeJtStatus } from '../src/shared/jt-advisor.js';
+import { selectProductImagesForReply } from '../src/shared/pipeline.js';
 import { runConversationPipeline } from '../src/shared/pipeline.js';
 import {
   extractStylePairs,
@@ -700,4 +701,44 @@ test('backend-client tests health, searches products, and syncs orders', async (
   );
   assert.equal(synced.ok, true);
   assert.equal(synced.created, true);
+});
+
+test('selectProductImagesForReply picks up to 3 product photos on Meta ad quote and sizeChartUrl on size query', () => {
+  const syncedProducts = [
+    {
+      id: 1,
+      sku: 'DTS-LT11',
+      name: 'Áo Thun Dài Tay Dream Tears Cao Cấp, Nocturne, MSP : DTS - LT11',
+      images: ['https://img.test/1.jpg', 'https://img.test/2.jpg', 'https://img.test/3.jpg', 'https://img.test/4.jpg'],
+      sizeChartUrl: 'https://img.test/size-lt11.jpg',
+    },
+    {
+      id: 2,
+      sku: 'NORTH-SW',
+      name: 'NORTH ATELIER SWEATER | DREAM TEARS',
+      images: ['https://img.test/sw1.jpg', 'https://img.test/sw2.jpg', 'https://img.test/sw3.jpg'],
+      sizeChartUrl: 'https://img.test/size-sw.jpg',
+    },
+  ];
+
+  const adImgs = selectProductImagesForReply({
+    syncedProducts,
+    productContext: '=== SẢN PHẨM TỪ QUẢNG CÁO META ===\nNORTH ATELIER SWEATER | DREAM TEARS®',
+    messages: [{ sender: 'customer', text: '.' }],
+    lastCustomerMessage: '.',
+    replyText: 'Dạ shop chào anh ạ. Mẫu NORTH ATELIER SWEATER giá 390k, FREESHIP ạ.',
+  });
+  assert.deepEqual(adImgs, ['https://img.test/sw1.jpg', 'https://img.test/sw2.jpg', 'https://img.test/sw3.jpg']);
+
+  const sizeImgs = selectProductImagesForReply({
+    syncedProducts,
+    productContext: '',
+    messages: [
+      { sender: 'shop', text: 'Mẫu Nocturne LT11 giá 290k ạ.' },
+      { sender: 'customer', text: '1m72 65kg mặc size gì shop?' },
+    ],
+    lastCustomerMessage: '1m72 65kg mặc size gì shop?',
+    replyText: 'Với 1m72 65kg anh mặc size L mẫu Nocturne LT11 là vừa đẹp ạ.',
+  });
+  assert.deepEqual(sizeImgs, ['https://img.test/size-lt11.jpg', 'https://img.test/1.jpg']);
 });

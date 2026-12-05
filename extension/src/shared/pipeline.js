@@ -164,12 +164,104 @@ export function buildSafeReplyResponse(res, customerMessage, channel = 'tiktok')
 /**
  * Runs the full decision pipeline for a customer conversation.
  */
+function normalizeForMatch(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function selectProductImagesForReply({
+  syncedProducts = [],
+  productContext = '',
+  orderContext = '',
+  messages = [],
+  lastCustomerMessage = '',
+  replyText = '',
+} = {}) {
+  if (!Array.isArray(syncedProducts) || syncedProducts.length === 0) return [];
+
+  // Don't re-attach if shop already sent media in the last 2 turns
+  if (Array.isArray(messages) && messages.slice(-2).some((m) => m?.sender === 'shop' && m?.hasMedia)) {
+    return [];
+  }
+
+  const combinedInput = `${lastCustomerMessage} ${replyText}`;
+  const isSizeQuestion = /(size|sz|bảng size|cân nặng|chiều cao|\d{2,3}\s*kg|1m\d{1,2})/i.test(combinedInput);
+  const shopTurns = Array.isArray(messages) ? messages.filter((m) => m?.sender === 'shop').length : 0;
+  const isProductOrFirstTurn =
+    shopTurns === 0 ||
+    /(giá|bao nhiêu|mẫu|ảnh|hình|chất|vải|màu|form|xem|cận|^\.+$)/i.test(lastCustomerMessage || '');
+
+  if (!isSizeQuestion && !isProductOrFirstTurn) return [];
+
+  // Exclude generic backend catalog dump so we match the specific ad/chat/reply product
+  const adOrChatContext = String(productContext || '').split('=== KHO SẢN PHẨM')[0] || '';
+  const recentCustomerText = (messages || [])
+    .filter((m) => m?.sender === 'customer')
+    .slice(-3)
+    .map((m) => m.text || '')
+    .join(' ');
+  const searchCorpus = normalizeForMatch(`${adOrChatContext} ${orderContext} ${recentCustomerText} ${replyText}`);
+  if (!searchCorpus) return [];
+
+  const corpusTokens = new Set(searchCorpus.split(' ').filter((t) => t.length >= 2));
+  const stopWords = new Set(['ao', 'quan', 'dream', 'tears', 'local', 'brand', 'form', 'chat', 'vai', 'cao', 'cap', 'nam', 'nu', 'shop', 'gia', 'mau', 'size']);
+
+  let bestProduct = null;
+  let bestScore = 0;
+
+  for (const prod of syncedProducts) {
+    const imgs = Array.isArray(prod.images) ? prod.images.filter(Boolean) : [];
+    if (imgs.length === 0 && !prod.sizeChartUrl) continue;
+
+    const normName = normalizeForMatch(prod.name || '');
+    const normSku = normalizeForMatch(prod.sku || '');
+    let score = 0;
+
+    // Exact MSP / code match (e.g., "lt11", "ap09", "qg6", "north atelier")
+    const mspMatch = (prod.name || '').match(/msp\s*:\s*([a-z0-9\-\s]+)/i);
+    if (mspMatch) {
+      const mspNorm = normalizeForMatch(mspMatch[1]);
+      if (mspNorm && searchCorpus.includes(mspNorm)) score += 10;
+    }
+    if (normSku && normSku.length >= 3 && searchCorpus.includes(normSku)) score += 8;
+
+    const nameTokens = normName.split(' ').filter((t) => t.length >= 2 && !stopWords.has(t));
+    for (const tok of nameTokens) {
+      if (corpusTokens.has(tok)) score += 2;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestProduct = prod;
+    }
+  }
+
+  if (!bestProduct || bestScore < 4) return [];
+
+  const prodImgs = Array.isArray(bestProduct.images) ? bestProduct.images.filter(Boolean) : [];
+  if (isSizeQuestion && bestProduct.sizeChartUrl) {
+    const out = [bestProduct.sizeChartUrl];
+    if (prodImgs[0] && prodImgs[0] !== bestProduct.sizeChartUrl) out.push(prodImgs[0]);
+    return out;
+  }
+
+  return prodImgs.slice(0, 3);
+}
+
 export async function runConversationPipeline({
   payload,
   settings,
   rules = [],
   kbChunks = [],
   learnedExamples = [],
+  syncedProducts = [],
   messageHash = '',
   generateAiReply = null,
   lookupJtOrder = null,
@@ -262,9 +354,17 @@ export async function runConversationPipeline({
     if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && typeof syncOrderToSheet === 'function') {
       const sizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
       const targetSize = sizeMatch ? sizeMatch[1].toUpperCase() : '';
+      const isShopFault = messages.some(
+        (m) =>
+          m?.sender === 'customer' &&
+          /(bị rách|hàng lỗi|lỗi sản phẩm|gửi nhầm|nhầm mẫu|sai mẫu|sai màu|không đúng màu|không đúng mẫu)/i.test(
+            m.text || ''
+          )
+      );
       await syncOrderToSheet({
         channel: channel === 'meta' ? 'Meta' : 'TikTok',
         orderType: 'Đơn đổi',
+        exchangeType: isShopFault ? 'shop_fault' : 'normal',
         customerId: effectiveCustomerId,
         customerName,
         phone,
@@ -430,7 +530,7 @@ export async function runConversationPipeline({
   }
 
   // 2. Rules Engine (+ multi-turn KOC context & negation guard for cancel/refund & never repeat tag-photo request)
-  let ruleResult = matchRule(lastCustomerMessage, rules);
+  let ruleResult = matchRule(lastCustomerMessage, rules, channel);
   if (
     ruleResult.matched &&
     (ruleResult.rule.id === 'rule-exchange-size' || ruleResult.rule.id === 'rule-change-before-receive') &&
@@ -501,6 +601,7 @@ export async function runConversationPipeline({
     const kbResult = searchKnowledgeBase(lastCustomerMessage, kbChunks, {
       productContext,
       minScore: minKbScore,
+      channel,
     });
     const isDuplicateExchangeKb =
       kbResult.matched &&
@@ -578,7 +679,7 @@ export async function runConversationPipeline({
       return { action: 'handoff', reason };
     }
 
-    return buildSafeReplyResponse(
+    const safeRes = buildSafeReplyResponse(
       {
         action: 'reply',
         source: 'gemini',
@@ -598,6 +699,15 @@ export async function runConversationPipeline({
       lastCustomerMessage,
       channel
     );
+    const imageUrlsToAttach = selectProductImagesForReply({
+      syncedProducts,
+      productContext,
+      orderContext,
+      messages,
+      lastCustomerMessage,
+      replyText: safeRes.replyText,
+    });
+    return imageUrlsToAttach.length > 0 ? { ...safeRes, imageUrlsToAttach } : safeRes;
   } catch (err) {
     return { action: 'error', error: err.message || 'Lỗi gọi Gemini API' };
   }

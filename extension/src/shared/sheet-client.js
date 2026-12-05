@@ -99,6 +99,7 @@ export async function appendOrderToSheet(webAppUrl, orderRow = {}, fetchFn = fet
   try {
     const payload = {
       action: 'appendOrder',
+      date: orderRow.date || new Date().toISOString().slice(0, 10),
       channel: orderRow.channel || '',
       orderType: orderRow.orderType || 'Đơn đổi',
       customerId: String(orderRow.customerId || '').trim(),

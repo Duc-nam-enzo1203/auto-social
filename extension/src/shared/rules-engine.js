@@ -56,14 +56,18 @@ export function evaluateHandoff({
  * @param {Array<object>} rules
  * @returns {{ matched: boolean, rule?: object, reply?: string }}
  */
-export function matchRule(messageText, rules = []) {
+export function matchRule(messageText, rules = [], channel = '') {
   const normalized = normalizeText(messageText);
   if (!normalized) {
     return { matched: false };
   }
 
   const activeRules = [...rules]
-    .filter((r) => r && r.enabled !== false && Array.isArray(r.keywords) && r.reply)
+    .filter((r) => {
+      if (!r || r.enabled === false || !Array.isArray(r.keywords) || !r.reply) return false;
+      if (channel && r.channel && r.channel !== 'all' && r.channel !== channel) return false;
+      return true;
+    })
     .sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100));
 
   for (const rule of activeRules) {

@@ -1,22 +1,12 @@
 import {
   GEMINI_MODELS,
   STORAGE_KEYS,
-  DEFAULT_RULES,
-  DEFAULT_HANDOFF_KEYWORDS,
-  DEFAULT_SHOP_PROMPT,
-  DEFAULT_SHOP_FAQ,
 } from '../shared/constants.js';
 import { testSheetConnection } from '../shared/sheet-client.js';
-import { testBackendConnection } from '../shared/backend-client.js';
-import { DEFAULT_KB_DOCS } from '../shared/default-kb.js';
+import { syncAllFromDashboard, testBackendConnection } from '../shared/backend-client.js';
 import {
   getSettings,
   saveSettings,
-  getRules,
-  saveRules,
-  getKbDocs,
-  saveKbDocs,
-  getAllKbChunks,
   getLogs,
   clearLogs,
   getHandoffs,
@@ -27,8 +17,10 @@ import {
   saveLearnedExamples,
   clearLearnedExamples,
   getCopilotStats,
+  getSyncMeta,
+  applyDashboardSync,
 } from '../shared/storage.js';
-import { parseKnowledgeDocument, searchKnowledgeBase } from '../shared/local-kb.js';
+import { parseKnowledgeDocument } from '../shared/local-kb.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -96,7 +88,6 @@ async function loadSettingsUI() {
   $('learnUserStyle').checked = s.learnUserStyle !== false;
 
   // AI & Shop
-  $('useLocalKb').checked = s.useLocalKb !== false;
   $('useGeminiFallback').checked = Boolean(s.useGeminiFallback);
   $('geminiApiKey').value = s.geminiApiKey || '';
 
@@ -146,7 +137,44 @@ async function loadSettingsUI() {
     $('customSelectorsJson').value = '';
     if ($('customMetaSelectorsJson')) $('customMetaSelectorsJson').value = '';
   }
+
+  renderSyncStatus(await getSyncMeta());
 }
+
+function renderSyncStatus(meta) {
+  const text =
+    !meta || !meta.syncedAt
+      ? 'Chưa đồng bộ từ Dashboard'
+      : `Đã đồng bộ lúc ${formatTime(meta.syncedAt)}: ${meta.productsCount ?? 0} SP · ${meta.rulesCount ?? 0} Rules · ${meta.docsCount ?? 0} Tài liệu`;
+  if ($('syncDashboardStatus')) $('syncDashboardStatus').textContent = text;
+  if ($('syncSettingsStatus')) $('syncSettingsStatus').textContent = text;
+}
+
+$('syncDashboardBtn')?.addEventListener('click', async () => {
+  const btn = $('syncDashboardBtn');
+  const statusEl = $('syncDashboardStatus');
+  const s = await getSettings();
+  if (!s.backendUrl) {
+    statusEl.textContent = '⚠️ Chưa nhập Backend URL trong tab Settings';
+    return;
+  }
+  btn.disabled = true;
+  statusEl.textContent = '⏳ Đang đồng bộ từ Dashboard...';
+  try {
+    const bundle = await syncAllFromDashboard(s.backendUrl, s.backendApiKey);
+    if (!bundle?.ok) {
+      statusEl.textContent = `❌ Lỗi: ${bundle?.error || 'Không thể đồng bộ'}`;
+      return;
+    }
+    const meta = await applyDashboardSync(bundle, parseKnowledgeDocument);
+    await loadSettingsUI();
+    renderSyncStatus(meta);
+  } catch (err) {
+    statusEl.textContent = `❌ Lỗi: ${err?.message || err}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 function isMetaEntry(item) {
   return item?.channel === 'meta' || String(item?.conversationId || '').startsWith('meta_');
@@ -249,73 +277,6 @@ async function renderLogs() {
   renderLogList($('metaLogsList'), metaLogs);
 }
 
-async function renderRules() {
-  const rules = await getRules();
-  $('rulesCount').textContent = String(rules.length);
-  const container = $('rulesList');
-
-  if (rules.length === 0) {
-    container.innerHTML = '<div class="empty-state">Chưa có Rule nào.</div>';
-    return;
-  }
-
-  const sorted = [...rules].sort((a, b) => (a.priority ?? 100) - (b.priority ?? 100));
-  container.innerHTML = sorted
-    .map(
-      (r) => `
-    <div class="list-item">
-      <div class="item-top">
-        <strong>${escapeHtml(r.name)}</strong>
-        <label class="checkbox-row" style="margin:0;">
-          <input type="checkbox" class="rule-toggle" data-id="${escapeHtml(r.id)}" ${r.enabled !== false ? 'checked' : ''} />
-          <span>${r.enabled !== false ? 'Bật' : 'Tắt'}</span>
-        </label>
-      </div>
-      <div class="item-meta">Từ khóa: ${escapeHtml((r.keywords || []).join(', '))} | Ưu tiên: ${r.priority ?? 20}</div>
-      <div class="item-body" style="margin-top:4px;">${escapeHtml(r.reply)}</div>
-      <div class="btn-row" style="margin-top:6px;">
-        <button class="btn btn-secondary btn-sm edit-rule-btn" data-id="${escapeHtml(r.id)}">Sửa</button>
-        <button class="btn btn-secondary btn-sm delete-rule-btn" data-id="${escapeHtml(r.id)}">Xóa</button>
-      </div>
-    </div>`
-    )
-    .join('');
-
-  container.querySelectorAll('.rule-toggle').forEach((chk) => {
-    chk.addEventListener('change', async () => {
-      const current = await getRules();
-      const updated = current.map((r) =>
-        r.id === chk.dataset.id ? { ...r, enabled: chk.checked } : r
-      );
-      await saveRules(updated);
-      await renderRules();
-    });
-  });
-
-  container.querySelectorAll('.edit-rule-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const current = await getRules();
-      const target = current.find((r) => r.id === btn.dataset.id);
-      if (!target) return;
-      $('ruleId').value = target.id;
-      $('ruleName').value = target.name || '';
-      $('ruleKeywords').value = (target.keywords || []).join(', ');
-      $('ruleMatchType').value = target.matchType || 'contains';
-      $('rulePriority').value = target.priority ?? 20;
-      $('ruleReply').value = target.reply || '';
-      $('cancelRuleBtn').style.display = 'inline-block';
-    });
-  });
-
-  container.querySelectorAll('.delete-rule-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const current = await getRules();
-      await saveRules(current.filter((r) => r.id !== btn.dataset.id));
-      await renderRules();
-    });
-  });
-}
-
 // Event bindings
 $('enabledToggle').addEventListener('change', async (e) => {
   await saveSettings({ enabled: e.target.checked });
@@ -385,54 +346,6 @@ $('clearLogsBtn').addEventListener('click', async () => {
 $('clearMetaLogsBtn')?.addEventListener('click', async () => {
   await clearLogs('meta');
   await renderLogs();
-});
-
-// Rule form
-$('ruleForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const id = $('ruleId').value.trim();
-  const name = $('ruleName').value.trim();
-  const keywords = $('ruleKeywords')
-    .value.split(',')
-    .map((k) => k.trim())
-    .filter(Boolean);
-  const matchType = $('ruleMatchType').value;
-  const priority = Number($('rulePriority').value) || 20;
-  const reply = $('ruleReply').value.trim();
-
-  if (!name || keywords.length === 0 || !reply) return;
-
-  const current = await getRules();
-  if (id) {
-    const next = current.map((r) =>
-      r.id === id ? { ...r, name, keywords, matchType, priority, reply } : r
-    );
-    await saveRules(next);
-  } else {
-    const newRule = {
-      id: `rule-${Date.now()}`,
-      name,
-      enabled: true,
-      matchType,
-      keywords,
-      priority,
-      reply,
-    };
-    await saveRules([...current, newRule]);
-  }
-
-  $('ruleForm').reset();
-  $('ruleId').value = '';
-  $('rulePriority').value = 20;
-  $('cancelRuleBtn').style.display = 'none';
-  await renderRules();
-});
-
-$('cancelRuleBtn').addEventListener('click', () => {
-  $('ruleForm').reset();
-  $('ruleId').value = '';
-  $('rulePriority').value = 20;
-  $('cancelRuleBtn').style.display = 'none';
 });
 
 // AI & Shop settings
@@ -620,173 +533,10 @@ $('resetMetaSelectorsBtn')?.addEventListener('click', async () => {
   await saveCustomSelectors(Object.keys(rest).length > 0 ? rest : null);
 });
 
-async function renderKbDocs() {
-  const docs = await getKbDocs();
-  $('kbDocsCount').textContent = String(docs.length);
-  const container = $('kbDocsList');
-
-  if (docs.length === 0) {
-    container.className = 'list-box empty-state';
-    container.textContent = 'Chưa có tài liệu nào.';
-    return;
-  }
-
-  container.className = 'list-box';
-  container.innerHTML = docs
-    .map(
-      (doc) => `
-    <div class="list-item">
-      <div class="item-top">
-        <strong>${escapeHtml(doc.name)}</strong>
-        <span class="badge">${(doc.chunks || []).length} đoạn</span>
-      </div>
-      <div class="item-meta">Cập nhật: ${formatTime(doc.updatedAt)}</div>
-      <div class="btn-row" style="margin-top:6px;">
-        <button class="btn btn-secondary btn-sm delete-kb-btn" data-id="${escapeHtml(doc.id)}">Xóa</button>
-      </div>
-    </div>`
-    )
-    .join('');
-
-  container.querySelectorAll('.delete-kb-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const current = await getKbDocs();
-      await saveKbDocs(current.filter((d) => d.id !== btn.dataset.id));
-      await renderKbDocs();
-    });
-  });
-}
-
-$('useLocalKb').addEventListener('change', async (e) => {
-  await saveSettings({ useLocalKb: e.target.checked });
-});
-
-$('kbFileInput').addEventListener('change', async (e) => {
-  const files = Array.from(e.target.files || []);
-  if (files.length === 0) return;
-
-  const current = await getKbDocs();
-  let addedChunks = 0;
-
-  for (const file of files) {
-    const text = await file.text();
-    const chunks = parseKnowledgeDocument(text, file.name);
-    if (chunks.length > 0) {
-      current.unshift({
-        id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: file.name,
-        updatedAt: new Date().toISOString(),
-        chunks,
-      });
-      addedChunks += chunks.length;
-    }
-  }
-
-  await saveKbDocs(current);
-  e.target.value = '';
-  $('kbSaveHint').textContent = addedChunks > 0
-    ? `✅ Đã nạp ${files.length} file (${addedChunks} đoạn kiến thức).`
-    : '⚠️ Không trích xuất được nội dung từ file.';
-  await renderKbDocs();
-});
-
-$('addKbTextBtn').addEventListener('click', async () => {
-  const name = $('kbDocName').value.trim() || `Tài liệu ${new Date().toLocaleTimeString('vi-VN')}`;
-  const text = $('kbPasteText').value.trim();
-  if (!text) {
-    $('kbSaveHint').textContent = 'Vui lòng nhập nội dung tài liệu.';
-    return;
-  }
-
-  const chunks = parseKnowledgeDocument(text, name);
-  if (chunks.length === 0) {
-    $('kbSaveHint').textContent = 'Không tách được đoạn nội dung nào.';
-    return;
-  }
-
-  const current = await getKbDocs();
-  current.unshift({
-    id: `doc-${Date.now()}`,
-    name,
-    updatedAt: new Date().toISOString(),
-    chunks,
-  });
-  await saveKbDocs(current);
-  $('kbDocName').value = '';
-  $('kbPasteText').value = '';
-  $('kbSaveHint').textContent = `✅ Đã nạp "${name}" (${chunks.length} đoạn).`;
-  await renderKbDocs();
-});
-
-$('resetDefaultKbBtn').addEventListener('click', async () => {
-  await saveKbDocs([...DEFAULT_KB_DOCS]);
-  await saveRules([...DEFAULT_RULES]);
-  await saveSettings({
-    handoffKeywords: [...DEFAULT_HANDOFF_KEYWORDS],
-    shopPrompt: DEFAULT_SHOP_PROMPT,
-    shopFaq: DEFAULT_SHOP_FAQ,
-  });
-  $('kbSaveHint').textContent = '✅ Đã nạp lại tài liệu, Rules & cấu hình Handoff mặc định Dream Tears.';
-  await renderKbDocs();
-  await renderRules();
-  await loadSettingsUI();
-});
-
-$('kbTestBtn').addEventListener('click', async () => {
-  const q = $('kbTestQuery').value.trim();
-  if (!q) return;
-  const chunks = await getAllKbChunks();
-  if (chunks.length === 0) {
-    $('kbTestOutput').textContent = 'Chưa có tài liệu nào được nạp.';
-    return;
-  }
-  const res = searchKnowledgeBase(q, chunks);
-  if (res.matched) {
-    $('kbTestOutput').textContent = `✅ [${res.docName} | điểm: ${res.score}] → ${res.answer}`;
-  } else {
-    $('kbTestOutput').textContent = `⚠️ Không tìm thấy câu trả lời khớp (điểm cao nhất: ${res.score}).`;
-  }
-});
-
 async function renderLearnedCount() {
   const examples = await getLearnedExamples();
   const el = $('learnedCount');
   if (el) el.textContent = String(examples.length);
-  const countEl = $('learnedListCount');
-  if (countEl) countEl.textContent = String(examples.length);
-
-  const listEl = $('learnedExamplesList');
-  if (!listEl) return;
-  if (examples.length === 0) {
-    listEl.className = 'list-box empty-state';
-    listEl.textContent = 'Chưa học mẫu câu nào từ nhân viên.';
-    return;
-  }
-
-  listEl.className = 'list-box';
-  listEl.innerHTML = examples
-    .map(
-      (ex, idx) => `
-    <div class="list-item">
-      <div class="item-top">
-        <span class="item-meta">Mẫu #${idx + 1}</span>
-        <button class="btn btn-secondary btn-sm delete-learned-btn" data-idx="${idx}">Xóa</button>
-      </div>
-      <div class="item-body" style="color:#94a3b8;">Khách: ${escapeHtml(ex.customer)}</div>
-      <div class="item-body" style="margin-top:3px;">Shop: ${escapeHtml(ex.shop)}</div>
-    </div>`
-    )
-    .join('');
-
-  listEl.querySelectorAll('.delete-learned-btn').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const idx = Number(btn.dataset.idx);
-      const current = await getLearnedExamples();
-      current.splice(idx, 1);
-      await saveLearnedExamples(current);
-      await renderLearnedCount();
-    });
-  });
 }
 
 async function renderCopilotStats() {
@@ -815,8 +565,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes[STORAGE_KEYS.SETTINGS]) loadSettingsUI();
   if (changes[STORAGE_KEYS.HANDOFFS]) renderHandoffs();
   if (changes[STORAGE_KEYS.LOGS]) renderLogs();
-  if (changes[STORAGE_KEYS.RULES]) renderRules();
-  if (changes[STORAGE_KEYS.KB_DOCS]) renderKbDocs();
   if (changes[STORAGE_KEYS.LEARNED_EXAMPLES]) renderLearnedCount();
   if (changes[STORAGE_KEYS.COPILOT_STATS]) renderCopilotStats();
 });
@@ -826,8 +574,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   await loadSettingsUI();
   await renderHandoffs();
   await renderLogs();
-  await renderRules();
-  await renderKbDocs();
   await renderLearnedCount();
   await renderCopilotStats();
 })();

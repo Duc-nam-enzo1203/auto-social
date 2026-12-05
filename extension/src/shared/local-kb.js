@@ -191,7 +191,7 @@ export function parseKnowledgeDocument(rawText, fileName = 'Tài liệu') {
  * @param {number} [options.minScore]
  * @returns {{ matched: boolean, score: number, answer?: string, title?: string, docName?: string }}
  */
-export function searchKnowledgeBase(query, chunks = [], { productContext = '', minScore = 0.45 } = {}) {
+export function searchKnowledgeBase(query, chunks = [], { productContext = '', minScore = 0.45, channel = '' } = {}) {
   if (!query || !Array.isArray(chunks) || chunks.length === 0) {
     return { matched: false, score: 0 };
   }
@@ -206,6 +206,7 @@ export function searchKnowledgeBase(query, chunks = [], { productContext = '', m
   let best = null;
 
   for (const chunk of chunks) {
+    if (channel && chunk.channel && chunk.channel !== 'all' && chunk.channel !== channel) continue;
     const titleNorm = stripDiacritics(chunk.title || '');
     const haystackNorm = stripDiacritics(chunk.keywordsText || chunk.title || '');
     const chunkTokens = new Set(tokenize(chunk.keywordsText || chunk.title || ''));

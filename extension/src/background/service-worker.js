@@ -11,6 +11,7 @@ import {
   getLearnedExamples,
   saveLearnedExamples,
   recordCopilotFeedback,
+  getSyncedProducts,
 } from '../shared/storage.js';
 import { computeMessageHash } from '../shared/rules-engine.js';
 import { runConversationPipeline } from '../shared/pipeline.js';
@@ -105,10 +106,11 @@ async function handleProcessConversation(payload) {
     await recordCopilotFeedback('reasked').catch(() => {});
   }
 
-  const [rules, kbChunks, learnedExamples] = await Promise.all([
+  const [rules, kbChunks, learnedExamples, syncedProducts] = await Promise.all([
     getRules(),
     getAllKbChunks(),
     settings.learnUserStyle !== false ? getLearnedExamples() : Promise.resolve([]),
+    getSyncedProducts(),
   ]);
 
   let enrichedPayload = payload;
@@ -152,29 +154,74 @@ async function handleProcessConversation(payload) {
           }
         }
 
-        const results = await Promise.all([
-          settings.backendUrl
-            ? syncOrderToBackend(settings.backendUrl, settings.backendApiKey, enrichedRow)
-            : Promise.resolve(null),
-          settings.googleSheetUrl ? appendOrderToSheet(settings.googleSheetUrl, enrichedRow) : Promise.resolve(null),
-        ]);
-        return results[0] || results[1];
+        if (
+          enrichedRow.channel === 'TikTok' &&
+          !enrichedRow.platformOrderId &&
+          !enrichedRow.phone &&
+          !enrichedRow.address
+        ) {
+          return { ok: false, skipped: true, reason: 'missing_order_info' };
+        }
+
+        if (settings.backendUrl) {
+          return await syncOrderToBackend(settings.backendUrl, settings.backendApiKey, enrichedRow);
+        }
+        if (settings.googleSheetUrl) {
+          return await appendOrderToSheet(settings.googleSheetUrl, enrichedRow);
+        }
+        return null;
       }
     : null;
 
+  const channel = payload?.channel || (String(conversationId).startsWith('meta_') ? 'meta' : 'tiktok');
+  const channelExtraPrompt = channel === 'meta' ? settings.metaPrompt : settings.tiktokPrompt;
+  const effectiveSettings = channelExtraPrompt
+    ? {
+        ...settings,
+        shopPrompt: [settings.shopPrompt, channelExtraPrompt].filter(Boolean).join('\n\n'),
+      }
+    : settings;
+
   const result = await runConversationPipeline({
     payload: enrichedPayload,
-    settings,
+    settings: effectiveSettings,
     rules,
     kbChunks,
     learnedExamples,
+    syncedProducts,
     messageHash,
     generateAiReply: generateGeminiReply,
     lookupJtOrder: (q) => queryJtOrder({ ...q, cacheMinutes: settings.jtCacheMinutes ?? 5 }),
     syncOrderToSheet: syncOrderToBoth,
   });
 
-  const channel = payload?.channel || (String(conversationId).startsWith('meta_') ? 'meta' : 'tiktok');
+  if (result.action === 'reply' && Array.isArray(result.imageUrlsToAttach) && result.imageUrlsToAttach.length > 0) {
+    const attachments = [];
+    for (let i = 0; i < Math.min(3, result.imageUrlsToAttach.length); i++) {
+      const imgUrl = result.imageUrlsToAttach[i];
+      try {
+        const res = await fetch(imgUrl, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) continue;
+        const mimeType = res.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
+        const buf = new Uint8Array(await res.arrayBuffer());
+        let binary = '';
+        for (let j = 0; j < buf.length; j += 0x8000) {
+          binary += String.fromCharCode(...buf.subarray(j, j + 0x8000));
+        }
+        const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+        attachments.push({
+          dataUrl: `data:${mimeType};base64,${btoa(binary)}`,
+          mimeType,
+          fileName: `product-${i + 1}.${ext}`,
+        });
+      } catch {
+        // Skip failed image fetch safely
+      }
+    }
+    if (attachments.length > 0) {
+      result.attachments = attachments;
+    }
+  }
 
   if (result.action === 'handoff') {
     await upsertHandoff({

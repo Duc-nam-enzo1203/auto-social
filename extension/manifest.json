@@ -24,7 +24,9 @@
     "https://script.googleusercontent.com/*",
     "https://generativelanguage.googleapis.com/*",
     "http://localhost:3789/*",
-    "http://127.0.0.1:3789/*"
+    "http://127.0.0.1:3789/*",
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*"
   ],
   "action": {
     "default_title": "Mở bảng điều khiển AutoSocial",

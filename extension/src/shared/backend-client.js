@@ -113,3 +113,18 @@ export async function syncReplyLogToBackend(backendUrl, apiKey = '', logEntry = 
     return { ok: false, error: String(err?.message || err) };
   }
 }
+
+/**
+ * Pulls full AI & Product sync bundle (products, rules, kbDocs, shopContext, handoffKeywords) from Dashboard.
+ */
+export async function syncAllFromDashboard(backendUrl, apiKey = '', fetchFn = fetch) {
+  const base = normalizeBaseUrl(backendUrl);
+  if (!isValidBackendUrl(base)) {
+    return { ok: false, error: 'URL Backend không hợp lệ (cần bắt đầu bằng http:// hoặc https://).' };
+  }
+  try {
+    return await requestJson(fetchFn, `${base}/api/autosocial/sync`, { method: 'GET' }, apiKey);
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}

@@ -1,0 +1,741 @@
+/* ==========================================================================
+   TRANG FAKE BILL SHIPPING LABEL - GIAO DIỆN ĐỒNG BỘ THEO DESIGN SYSTEM CỦA APP
+   ========================================================================== */
+
+/* 1. Bao bọc toàn trang */
+.fb-container {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 0 0 48px;
+  color: var(--color-ink, #141414);
+  font-family: var(--font-sans, var(--font-inter), -apple-system, sans-serif);
+  box-sizing: border-box;
+}
+
+/* 2. Tiêu đề trang (Header Section) */
+.fb-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--color-hairline-soft, #f0f0f0);
+}
+
+.fb-header-left {
+  max-width: 720px;
+}
+
+.fb-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--color-muted, #6a6a6a);
+  margin-bottom: 6px;
+}
+
+.fb-crumb-sep {
+  opacity: 0.5;
+}
+
+.fb-crumb.active {
+  color: var(--color-ink, #141414);
+  font-weight: 600;
+}
+
+.fb-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.fb-title {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--color-ink, #141414);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.fb-badge-neutral {
+  background: var(--color-canvas-soft, #f3f3f3);
+  color: var(--color-ink-soft, #262626);
+  border: 1px solid var(--color-hairline, #e0e0e0);
+}
+
+.fb-badge-success {
+  background: var(--color-success-soft, #e9f6ef);
+  color: var(--color-success, #13804a);
+}
+
+.fb-badge-accent {
+  background: var(--color-accent-soft, #e8f0ff);
+  color: var(--color-accent, #0066ff);
+}
+
+.fb-desc {
+  font-size: 13.5px;
+  color: var(--color-muted, #6a6a6a);
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.fb-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Nút bấm đồng bộ theo Button component của App */
+.fb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+  white-space: nowrap;
+  font-family: inherit;
+  user-select: none;
+}
+
+.fb-btn-outline {
+  background: var(--color-canvas, #ffffff);
+  color: var(--color-ink, #141414);
+  border: 1px solid var(--color-hairline, #e0e0e0);
+}
+
+.fb-btn-outline:hover {
+  background: var(--color-canvas-soft, #f3f3f3);
+  border-color: var(--color-hairline, #e0e0e0);
+}
+
+.fb-btn-primary {
+  background: var(--color-ink, #141414);
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 1px 3px rgba(20, 20, 20, 0.12);
+}
+
+.fb-btn-primary:hover {
+  background: var(--color-ink-soft, #262626);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(20, 20, 20, 0.16);
+}
+
+.fb-btn-primary:active {
+  transform: translateY(0);
+}
+
+.fb-kbd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  padding: 2px 6px;
+  border-radius: 4px;
+  margin-left: 2px;
+}
+
+/* 3. Bố cục Workspace 2 cột */
+.fb-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 440px;
+  gap: 28px;
+  align-items: start;
+}
+
+@media (max-width: 1200px) {
+  .fb-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 4. Cột Form bên trái (Controls Column) */
+.fb-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Card giao diện đồng bộ với Card component của app */
+.fb-card {
+  background: var(--color-canvas, #ffffff);
+  border: 1px solid var(--color-hairline-soft, #f0f0f0);
+  border-radius: 18px;
+  box-shadow: 0 1px 3px rgba(20, 20, 20, 0.02);
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fb-card:hover {
+  border-color: var(--color-hairline, #e0e0e0);
+  box-shadow: 0 4px 12px -2px rgba(20, 20, 20, 0.04);
+}
+
+/* Card Điền nhanh đồng bộ theo tông Accent Soft của app */
+.fb-card-highlight {
+  background: linear-gradient(to bottom, #f7faff, var(--color-canvas, #ffffff));
+  border-color: #d6e4ff;
+}
+
+.fb-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 18px;
+  background: var(--color-canvas, #ffffff);
+  border-bottom: 1px solid var(--color-hairline-soft, #f0f0f0);
+}
+
+.fb-card-highlight .fb-card-header {
+  background: #f7faff;
+  border-bottom-color: #e5efff;
+}
+
+.fb-card-header-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Icon đồng bộ tone Ink Soft / Canvas Soft tối giản của app */
+.fb-card-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--color-canvas-soft, #f3f3f3);
+  color: var(--color-ink, #141414);
+  flex-shrink: 0;
+}
+
+.fb-card-highlight .fb-card-icon {
+  background: var(--color-accent-soft, #e8f0ff);
+  color: var(--color-accent, #0066ff);
+}
+
+.fb-card-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--color-ink, #141414);
+  margin: 0;
+}
+
+.fb-card-subtitle {
+  font-size: 11.5px;
+  color: var(--color-muted, #6a6a6a);
+  margin: 1px 0 0;
+}
+
+.fb-card-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Các trường nhập liệu (Inputs & Labels) đồng bộ với .field trong app */
+.fb-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fb-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-ink-soft, #262626);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0;
+}
+
+.fb-label-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--color-canvas-soft, #f3f3f3);
+  color: var(--color-muted, #6a6a6a);
+}
+
+.fb-input,
+.fb-textarea,
+.fb-select {
+  width: 100%;
+  height: 38px;
+  padding: 8px 12px;
+  font-size: 13.5px;
+  font-family: inherit;
+  color: var(--color-ink, #141414);
+  background: var(--color-field, #f0f0f0);
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  box-sizing: border-box;
+  transition: all 0.16s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+.fb-input:hover,
+.fb-textarea:hover,
+.fb-select:hover {
+  background: #eaeaea;
+}
+
+.fb-input:focus,
+.fb-textarea:focus,
+.fb-select:focus {
+  outline: none;
+  background: var(--color-canvas, #ffffff);
+  border-color: var(--color-ink, #141414);
+  box-shadow: 0 0 0 3px rgba(20, 20, 20, 0.08);
+}
+
+/* Trường quan trọng (Tracking, Người nhận, SĐT, Địa chỉ) */
+.fb-input.highlight,
+.fb-textarea.highlight {
+  background: #fbfbfb;
+  border-color: var(--color-hairline, #e0e0e0);
+  color: var(--color-ink, #141414);
+  font-weight: 500;
+}
+
+.fb-input.highlight:focus,
+.fb-textarea.highlight:focus {
+  background: #ffffff;
+  border-color: var(--color-ink, #141414);
+  box-shadow: 0 0 0 3px rgba(20, 20, 20, 0.08);
+}
+
+.fb-input-tracking {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  height: 40px !important;
+  background: #ffffff !important;
+  border-color: var(--color-ink, #141414) !important;
+}
+
+.fb-textarea {
+  height: auto;
+  min-height: 56px;
+  resize: vertical;
+  line-height: 1.45;
+  padding: 8px 12px;
+}
+
+.fb-input:disabled {
+  background: var(--color-canvas-soft, #f3f3f3);
+  color: var(--color-muted, #6a6a6a);
+  border-color: transparent;
+  cursor: not-allowed;
+}
+
+/* Chia lưới trong Card */
+.fb-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fb-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .fb-grid-2,
+  .fb-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Checkbox toggle */
+.fb-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink-soft, #262626);
+}
+
+.fb-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-ink, #141414);
+  cursor: pointer;
+  margin: 0;
+}
+
+/* 5. Cột xem trước bên phải (Sticky Preview Dock) */
+.fb-preview-dock {
+  position: sticky;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 10;
+}
+
+.fb-preview-card {
+  background: var(--color-canvas, #ffffff);
+  border: 1px solid var(--color-hairline, #e0e0e0);
+  border-radius: 18px;
+  box-shadow: 0 4px 20px -4px rgba(20, 20, 20, 0.06), 0 2px 6px -1px rgba(20, 20, 20, 0.03);
+  overflow: hidden;
+}
+
+.fb-preview-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: var(--color-canvas, #ffffff);
+  border-bottom: 1px solid var(--color-hairline-soft, #f0f0f0);
+}
+
+.fb-preview-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fb-live-indicator {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-success, #13804a);
+  box-shadow: 0 0 0 3px var(--color-success-soft, #e9f6ef);
+  flex-shrink: 0;
+}
+
+.fb-preview-heading {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-ink, #141414);
+}
+
+.fb-preview-subheading {
+  font-size: 11px;
+  color: var(--color-muted, #6a6a6a);
+  display: block;
+}
+
+/* Mặt bàn làm việc hiển thị tem (Canvas Board) đồng bộ màu Canvas Soft */
+.fb-canvas-board {
+  background: var(--color-canvas-soft, #f3f3f3);
+  padding: 24px 16px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 590px;
+  background-image: radial-gradient(var(--color-hairline, #e0e0e0) 1.2px, transparent 1.2px);
+  background-size: 16px 16px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.fb-canvas-board .zoom {
+  transform: scale(0.98);
+  transform-origin: top center;
+  transition: transform 0.2s ease;
+}
+
+@media (min-width: 1400px) {
+  .fb-canvas-board .zoom {
+    transform: scale(1.02);
+  }
+}
+
+.fb-canvas-board .sheet {
+  background: #ffffff;
+  border-radius: 6px;
+  box-shadow: 0 16px 32px -4px rgba(20, 20, 20, 0.12), 0 6px 12px -4px rgba(20, 20, 20, 0.06);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+/* Khối nút thao tác bên dưới Preview đồng bộ với nút App */
+.fb-dock-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 18px;
+  background: var(--color-canvas, #ffffff);
+  border-top: 1px solid var(--color-hairline-soft, #f0f0f0);
+}
+
+.fb-print-btn-main {
+  width: 100%;
+  height: 44px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--color-ink, #141414);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 3px 12px rgba(20, 20, 20, 0.18);
+  transition: all 0.16s var(--ease-out-expo, cubic-bezier(0.16, 1, 0.3, 1));
+  font-family: inherit;
+}
+
+.fb-print-btn-main:hover {
+  background: var(--color-ink-soft, #262626);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(20, 20, 20, 0.24);
+}
+
+.fb-print-btn-main:active {
+  transform: translateY(0);
+}
+
+.fb-btn-shortcut {
+  font-size: 11px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.fb-reset-btn-main {
+  width: 100%;
+  height: 36px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-hairline, #e0e0e0);
+  background: var(--color-canvas, #ffffff);
+  color: var(--color-muted, #6a6a6a);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+  font-family: inherit;
+}
+
+.fb-reset-btn-main:hover {
+  background: var(--color-canvas-soft, #f3f3f3);
+  color: var(--color-ink, #141414);
+  border-color: var(--color-hairline, #e0e0e0);
+}
+
+/* Hộp mẹo in ấn đồng bộ tone canvas-soft & hairline */
+.fb-tips-box {
+  background: var(--color-canvas, #ffffff);
+  border: 1px solid var(--color-hairline-soft, #f0f0f0);
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+
+.fb-tips-header {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--color-ink, #141414);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.fb-tips-content {
+  font-size: 11.5px;
+  color: var(--color-muted, #6a6a6a);
+  line-height: 1.5;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.fb-tips-content li {
+  margin-bottom: 2px;
+}
+
+.fb-tips-content b {
+  color: var(--color-ink, #141414);
+}
+
+/* ==========================================================================
+   ĐỊNH DẠNG TEM IN GỐC (GIỮ NGUYÊN 100% - KHÔNG THAY ĐỔI)
+   ========================================================================== */
+
+.label {
+  position: relative;
+  width: 105.13mm;
+  height: 148.17mm;
+  font-family: "ArimoLabel", Arimo, Arial, "Liberation Sans", sans-serif;
+  color: #000;
+  overflow: hidden;
+  background: #fff;
+}
+
+.label * {
+  position: absolute;
+  margin: 0;
+  box-sizing: border-box;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.label .t {
+  line-height: 1;
+  white-space: pre;
+}
+
+.label .bold {
+  font-weight: 700;
+}
+
+.label .c {
+  text-align: center;
+}
+
+.label .r {
+  text-align: right;
+}
+
+.label .ln {
+  border: 0.1mm solid #000;
+}
+
+.label .frame {
+  left: 5.32mm;
+  top: 8.31mm;
+  width: 94.52mm;
+  height: 91.1mm;
+  border: 0.2mm solid #000;
+}
+
+.label img {
+  display: block;
+}
+
+.label svg {
+  display: block;
+}
+
+.label .rot {
+  transform-origin: 0 0;
+  font-weight: 700;
+  font-size: 6.91pt;
+  line-height: 1;
+  white-space: pre;
+  text-align: center;
+  width: 16.26mm;
+}
+
+.label .cw {
+  transform: rotate(90deg);
+  transform-origin: 0 0;
+}
+
+.label .ccw {
+  transform: rotate(-90deg);
+  transform-origin: 0 0;
+}
+
+.label .blk rect {
+  width: 100%;
+  height: 100%;
+}
+
+.label .wrap {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   CẤU HÌNH IN (PRINT) KHỔ A6 105 x 148 MM
+   ========================================================================== */
+
+@page {
+  size: 298pt 420pt;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 298pt !important;
+    height: 420pt !important;
+    overflow: hidden !important;
+    background: #fff !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .fb-workspace,
+  .fb-preview-dock,
+  .fb-canvas-board,
+  .fb-canvas-board .zoom,
+  .fb-canvas-board .sheet {
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    display: block !important;
+  }
+
+  .fb-container #label,
+  .fb-container #label * {
+    visibility: visible !important;
+  }
+
+  .fb-container #label {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 298pt !important;
+    height: 420pt !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #fff !important;
+  }
+}

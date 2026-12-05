@@ -183,8 +183,9 @@ export async function getAllKbChunks() {
   const docs = await getKbDocs();
   const all = [];
   for (const doc of docs) {
+    const docChannel = doc.channel || 'all';
     for (const chunk of doc.chunks || []) {
-      all.push({ ...chunk, docName: doc.name });
+      all.push({ ...chunk, docName: doc.name, channel: docChannel });
     }
   }
   return all;
@@ -220,4 +221,86 @@ export async function recordCopilotFeedback(kind) {
   else if (kind === 'reasked') stats.reasked += 1;
   await chrome.storage.local.set({ [STORAGE_KEYS.COPILOT_STATS]: stats });
   return stats;
+}
+
+const SYNC_META_KEY = 'autosocial_sync_meta';
+const SYNCED_PRODUCTS_KEY = 'autosocial_synced_products';
+
+export async function getSyncMeta() {
+  const data = await chrome.storage.local.get(SYNC_META_KEY);
+  return data[SYNC_META_KEY] || null;
+}
+
+export async function getSyncedProducts() {
+  const data = await chrome.storage.local.get(SYNCED_PRODUCTS_KEY);
+  return Array.isArray(data[SYNCED_PRODUCTS_KEY]) ? data[SYNCED_PRODUCTS_KEY] : [];
+}
+
+export async function applyDashboardSync(bundle, parseDocFn) {
+  if (!bundle || !bundle.ok) return null;
+
+  const mappedRules = Array.isArray(bundle.rules)
+    ? bundle.rules.map((r) => ({
+        id: r.id,
+        name: r.name,
+        channel: r.channel || 'all',
+        keywords: Array.isArray(r.keywords) ? r.keywords : [],
+        matchType: r.matchType || 'contains',
+        reply: r.response || r.reply || '',
+        priority: Number(r.priority) || 50,
+        enabled: r.enabled !== false,
+      }))
+    : null;
+
+  const mappedDocs = Array.isArray(bundle.kbDocs)
+    ? bundle.kbDocs.map((d) => ({
+        id: d.id,
+        name: d.name,
+        channel: d.channel || 'all',
+        updatedAt: d.updatedAt || new Date().toISOString(),
+        chunks: Array.isArray(d.chunks) ? d.chunks : parseDocFn(d.name, d.content || ''),
+      }))
+    : null;
+
+  if (mappedRules) {
+    await saveRules(mappedRules);
+  }
+  if (mappedDocs) {
+    await saveKbDocs(mappedDocs);
+  }
+
+  const currentSettings = await getSettings();
+  await saveSettings({
+    ...currentSettings,
+    ...(typeof bundle.shopContext === 'string' && bundle.shopContext.trim()
+      ? { shopPrompt: bundle.shopContext.trim() }
+      : {}),
+    ...(typeof bundle.tiktokContext === 'string'
+      ? { tiktokPrompt: bundle.tiktokContext.trim() }
+      : {}),
+    ...(typeof bundle.metaContext === 'string'
+      ? {
+          metaPrompt: bundle.metaContext.trim(),
+          metaConsultationFlow: bundle.metaContext.trim(),
+        }
+      : {}),
+    ...(Array.isArray(bundle.handoffKeywords)
+      ? { handoffKeywords: bundle.handoffKeywords }
+      : {}),
+    ...(typeof bundle.productContextText === 'string'
+      ? { productContext: bundle.productContextText }
+      : {}),
+  });
+
+  const meta = {
+    syncedAt: bundle.syncedAt || new Date().toISOString(),
+    productsCount: Array.isArray(bundle.products) ? bundle.products.length : 0,
+    rulesCount: mappedRules ? mappedRules.length : 0,
+    docsCount: mappedDocs ? mappedDocs.length : 0,
+  };
+  await chrome.storage.local.set({
+    [SYNC_META_KEY]: meta,
+    ...(Array.isArray(bundle.products) ? { [SYNCED_PRODUCTS_KEY]: bundle.products } : {}),
+  });
+  return meta;
 }

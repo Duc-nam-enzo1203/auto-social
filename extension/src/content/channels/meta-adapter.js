@@ -173,6 +173,27 @@
     return { phone, address: addrLine };
   }
 
+  function extractAdBannerContext() {
+    const banner = document.querySelector('[data-pagelet="BizInboxDetailViewBannerSectionWrapper"]');
+    if (!banner) return '';
+
+    const candidates = Array.from(banner.querySelectorAll('div[style*="-webkit-line-clamp"]'))
+      .map((el) => (el.innerText || el.textContent || '').trim())
+      .filter((t) => t && !/Đoạn chat này chứa tin trả lời quảng cáo/i.test(t) && t !== 'Xem quảng cáo');
+
+    let adText = candidates.find((t) => t.length > 5) || '';
+    if (!adText) {
+      const rawLines = (banner.innerText || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !/Đoạn chat này chứa tin trả lời quảng cáo/i.test(l) && l !== 'Xem quảng cáo');
+      adText = rawLines.join('\n').trim();
+    }
+
+    if (!adText) return '';
+    return `=== SẢN PHẨM TỪ QUẢNG CÁO META ===\n${adText}`;
+  }
+
   function getActiveConversation() {
     const headerEl = queryFirst(META_SELECTORS.threadHeaderName, document);
     const customerName = (headerEl?.innerText || '').trim() || 'Khách Meta';
@@ -189,6 +210,7 @@
     const conversationId = `meta_${selectedId || customerId}`;
 
     const { phone, address } = extractPhoneAndAddressFromMessages(messages);
+    const adProductContext = extractAdBannerContext();
     const imageUrls = messages
       .slice(-4)
       .filter((m) => m.sender === 'customer' && m.mediaUrl)
@@ -209,7 +231,7 @@
       hasTrailingMedia,
       imageUrls,
       isUnreplied: Boolean(lastSenderIsCustomer),
-      productContext: '',
+      productContext: adProductContext,
       orderContext: '',
     };
   }
@@ -265,6 +287,41 @@
     return { ok: true };
   }
 
+  async function attachImages(attachments = []) {
+    if (!Array.isArray(attachments) || attachments.length === 0) return { ok: true, count: 0 };
+    try {
+      const dt = new DataTransfer();
+      for (const att of attachments) {
+        if (!att?.dataUrl) continue;
+        const resp = await fetch(att.dataUrl);
+        const blob = await resp.blob();
+        const file = new File([blob], att.fileName || 'product.jpg', { type: att.mimeType || blob.type || 'image/jpeg' });
+        dt.items.add(file);
+      }
+      if (dt.files.length === 0) return { ok: false, count: 0 };
+
+      const fileInput =
+        document.querySelector('div[role="main"] input[type="file"][accept*="image"]') ||
+        document.querySelector('input[type="file"][accept*="image"]') ||
+        document.querySelector('div[role="main"] input[type="file"]');
+      if (fileInput) {
+        fileInput.files = dt.files;
+        fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        return { ok: true, count: dt.files.length };
+      }
+
+      const inputEl = queryFirst(META_SELECTORS.chatInput, document);
+      if (inputEl) {
+        inputEl.focus();
+        inputEl.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }));
+        return { ok: true, count: dt.files.length };
+      }
+      return { ok: false, count: 0 };
+    } catch {
+      return { ok: false, count: 0 };
+    }
+  }
+
   function clickSendButton() {
     const btn = queryFirst(META_SELECTORS.sendButton, document);
     if (btn) {
@@ -312,6 +369,7 @@
     getChatInputValue,
     waitForConversationSwitch,
     fillChatInput,
+    attachImages,
     clickSendButton,
     starActiveConversation,
     diagnoseSelectors,

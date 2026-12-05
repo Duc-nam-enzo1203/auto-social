@@ -30,6 +30,11 @@
     <button class="tab-btn" type="button" data-tab="settings">Settings</button>
   </nav>
 
+  <div class="sync-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 14px;border-bottom:1px solid rgba(255,255,255,0.08);background:rgba(255,255,255,0.03);">
+    <span id="syncDashboardStatus" class="hint-text" style="margin:0;font-size:11px;line-height:1.3;">Chưa đồng bộ từ Dashboard</span>
+    <button id="syncDashboardBtn" class="btn btn-primary" type="button" style="padding:5px 10px;font-size:12px;white-space:nowrap;">Đồng bộ Dashboard</button>
+  </div>
+
   <main class="sp-content">
     <!-- TAB 1: TIKTOK -->
     <section id="tab-tiktok" class="tab-panel active">
@@ -256,87 +261,12 @@
         </div>
       </div>
 
-      <!-- TÀI LIỆU OFFLINE (KB) -->
+      <!-- DỮ LIỆU ĐỒNG BỘ TỪ DASHBOARD -->
       <div class="section-block form-stack">
         <div class="section-head">
-          <h2>Tài liệu Offline (Knowledge Base)</h2>
+          <h2>Tài liệu &amp; Rules AI (Dashboard)</h2>
         </div>
-        <label class="checkbox-row">
-          <input type="checkbox" id="useLocalKb" />
-          <span>Bật trả lời tự động theo tài liệu đã nạp</span>
-        </label>
-        <label>
-          <span>Tải lên file (.txt, .md, .csv, .json)</span>
-          <input type="file" id="kbFileInput" accept=".txt,.md,.csv,.json" multiple />
-        </label>
-        <label>
-          <span>Hoặc dán trực tiếp nội dung</span>
-          <input type="text" id="kbDocName" placeholder="Tên tài liệu (VD: Chính sách &amp; Sản phẩm)" />
-        </label>
-        <textarea id="kbPasteText" rows="4"
-          placeholder="Ví dụ:&#10;Hỏi: Áo sweater có những size nào?&#10;Đáp: Dạ áo có size M (dưới 60kg), L (61-70kg), XL (71-82kg) ạ."></textarea>
-        <div class="btn-row">
-          <button type="button" id="addKbTextBtn" class="btn btn-primary">Nạp tài liệu</button>
-          <span id="kbSaveHint" class="hint-text"></span>
-        </div>
-
-        <div class="input-group">
-          <input type="text" id="kbTestQuery" placeholder="Nhập câu hỏi thử của khách..." />
-          <button type="button" id="kbTestBtn" class="btn btn-secondary">Hỏi thử</button>
-        </div>
-        <div id="kbTestOutput" class="hint-text"></div>
-
-        <div class="section-head" style="margin-top:6px;">
-          <h2>Tài liệu đã nạp (<span id="kbDocsCount" class="num">0</span>)</h2>
-          <button id="resetDefaultKbBtn" class="btn-link" type="button">Nạp mặc định</button>
-        </div>
-        <div id="kbDocsList" class="list-box empty-state">Chưa có tài liệu nào.</div>
-
-        <div class="section-head" style="margin-top:6px;">
-          <h2>Mẫu câu đã học (<span id="learnedListCount" class="num">0</span>)</h2>
-        </div>
-        <div id="learnedExamplesList" class="list-box empty-state">Chưa học mẫu câu nào từ nhân viên.</div>
-      </div>
-
-      <!-- RULES TỪ KHÓA -->
-      <div class="section-block">
-        <div class="section-head">
-          <h2>Rules từ khóa (<span id="rulesCount" class="num">0</span>)</h2>
-        </div>
-        <form id="ruleForm" class="form-stack">
-          <input type="hidden" id="ruleId" />
-          <label>
-            <span>Tên Rule</span>
-            <input type="text" id="ruleName" placeholder="VD: Hỏi bảng size" required />
-          </label>
-          <label>
-            <span>Từ khóa (cách nhau bởi dấu phẩy)</span>
-            <input type="text" id="ruleKeywords" placeholder="VD: bảng size, chọn size, nặng bao nhiêu kg" required />
-          </label>
-          <div class="grid-2">
-            <label>
-              <span>Kiểu khớp</span>
-              <select id="ruleMatchType">
-                <option value="contains">Chứa từ khóa</option>
-                <option value="exact">Khớp chính xác</option>
-                <option value="regex">Regex</option>
-              </select>
-            </label>
-            <label>
-              <span>Độ ưu tiên (nhỏ = trước)</span>
-              <input type="number" id="rulePriority" value="20" min="1" max="999" />
-            </label>
-          </div>
-          <label>
-            <span>Câu trả lời mẫu</span>
-            <textarea id="ruleReply" rows="3" placeholder="Nhập nội dung trả lời..." required></textarea>
-          </label>
-          <div class="btn-row">
-            <button type="submit" class="btn btn-primary">Lưu Rule</button>
-            <button type="button" id="cancelRuleBtn" class="btn btn-secondary" style="display:none;">Hủy sửa</button>
-          </div>
-        </form>
-        <div id="rulesList" class="list-box" style="margin-top:10px;"></div>
+        <div id="syncSettingsStatus" class="hint-text">Chưa đồng bộ từ Dashboard.</div>
       </div>
 
       <!-- TÍCH HỢP & THỜI GIAN -->
@@ -346,7 +276,7 @@
         </div>
         <label>
           <span>Backend URL</span>
-          <input type="url" id="backendUrl" placeholder="http://localhost:3789" />
+          <input type="url" id="backendUrl" placeholder="http://localhost:3000" />
         </label>
         <label>
           <span>Backend API Key (x-api-key)</span>

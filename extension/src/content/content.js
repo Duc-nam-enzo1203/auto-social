@@ -202,6 +202,11 @@
           return false;
         }
 
+        if (Array.isArray(res.attachments) && res.attachments.length > 0 && typeof domAdapter.attachImages === 'function') {
+          await domAdapter.attachImages(res.attachments).catch(() => {});
+          await sleep(700);
+        }
+
         const fillRes = domAdapter.fillChatInput(res.replyText);
         if (!fillRes.ok) {
           showToast(`❌ ${fillRes.error}`, true);
@@ -243,6 +248,11 @@
         }
         const fillRes = domAdapter.fillChatInput(res.replyText);
         if (fillRes.ok) {
+          let attachNote = '';
+          if (Array.isArray(res.attachments) && res.attachments.length > 0 && typeof domAdapter.attachImages === 'function') {
+            const attRes = await domAdapter.attachImages(res.attachments).catch(() => ({ ok: false, count: 0 }));
+            if (attRes?.ok && attRes.count > 0) attachNote = ` + ${attRes.count} ảnh SP`;
+          }
           pendingCopilotDraft = {
             conversationId: conv.conversationId,
             customerText: conv.lastCustomerMessage,
@@ -261,7 +271,7 @@
           if (res.shouldStar) {
             domAdapter.starActiveConversation();
           }
-          showToast(`💡 Copilot đã điền gợi ý (${res.source}) cho ${conv.customerName}. Hãy kiểm tra và bấm Gửi!`);
+          showToast(`💡 Copilot đã điền gợi ý (${res.source}${attachNote}) cho ${conv.customerName}. Hãy kiểm tra và bấm Gửi!`);
         } else {
           showToast(`❌ ${fillRes.error}`, true);
         }
