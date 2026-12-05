@@ -20,13 +20,15 @@
     "https://*.tiktokglobalshop.com/*",
     "https://business.facebook.com/*",
     "https://shop.jtexpress.vn/*",
+    "https://dreamtearsos.com/*",
     "https://script.google.com/*",
     "https://script.googleusercontent.com/*",
     "https://generativelanguage.googleapis.com/*",
     "http://localhost:3789/*",
     "http://127.0.0.1:3789/*",
     "http://localhost:3000/*",
-    "http://127.0.0.1:3000/*"
+    "http://127.0.0.1:3000/*",
+    "https://dreamtearshub.online/*"
   ],
   "action": {
     "default_title": "Mở bảng điều khiển AutoSocial",
@@ -92,6 +94,15 @@
       ],
       "js": [
         "src/content/channels/jt-adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://dreamtearsos.com/*"
+      ],
+      "js": [
+        "src/content/channels/dreamtearsos-adapter.js"
       ],
       "run_at": "document_idle"
     }

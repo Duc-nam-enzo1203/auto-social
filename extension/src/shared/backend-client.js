@@ -128,3 +128,26 @@ export async function syncAllFromDashboard(backendUrl, apiKey = '', fetchFn = fe
     return { ok: false, error: String(err?.message || err) };
   }
 }
+
+/**
+ * Sends scraped DreamTearsOS prices (externalPrice, wholesalePrice) to Dashboard.
+ */
+export async function syncExternalPricesToBackend(backendUrl, apiKey = '', items = [], fetchFn = fetch) {
+  const base = normalizeBaseUrl(backendUrl);
+  if (!isValidBackendUrl(base)) {
+    return { ok: false, error: 'URL Backend không hợp lệ.' };
+  }
+  try {
+    return await requestJson(
+      fetchFn,
+      `${base}/api/products/sync-external-prices`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ items }),
+      },
+      apiKey
+    );
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+}

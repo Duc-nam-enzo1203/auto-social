@@ -19,6 +19,7 @@ function productData(fd: FormData) {
     status: optStr(fd, "status"),
     imageUrl: optStr(fd, "imageUrl"),
     wholesalePrice: optMoney(fd, "wholesalePrice"),
+    externalPrice: optMoney(fd, "externalPrice"),
     note: optStr(fd, "note"),
     tiktokId: optStr(fd, "tiktokId"),
   };

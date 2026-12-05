@@ -3,7 +3,7 @@ import {
   STORAGE_KEYS,
 } from '../shared/constants.js';
 import { testSheetConnection } from '../shared/sheet-client.js';
-import { syncAllFromDashboard, testBackendConnection } from '../shared/backend-client.js';
+import { syncAllFromDashboard, syncExternalPricesToBackend, testBackendConnection } from '../shared/backend-client.js';
 import {
   getSettings,
   saveSettings,
@@ -418,6 +418,43 @@ $('saveBackendBtn').addEventListener('click', async () => {
   statusEl.textContent = res.ok
     ? `Kết nối thành công (${res.productsCount} SP, ${res.ordersCount} đơn).`
     : `Lỗi: ${res.error}`;
+});
+
+$('scrapeDreamTearsOsBtn')?.addEventListener('click', async () => {
+  const statusEl = $('scrapeDreamTearsOsStatus');
+  const s = await getSettings();
+  if (!s.backendUrl) {
+    statusEl.textContent = '⚠️ Chưa nhập Backend URL ở trên.';
+    return;
+  }
+  statusEl.textContent = '⏳ Đang quét tab dreamtearsos.com...';
+  try {
+    const tabs = await chrome.tabs.query({ url: 'https://dreamtearsos.com/*' });
+    const targetTab = tabs[0];
+    if (!targetTab?.id) {
+      statusEl.textContent = '⚠️ Hãy mở trang https://dreamtearsos.com (tab Quản lý kho) rồi bấm lại.';
+      return;
+    }
+    const scraped = await chrome.tabs.sendMessage(targetTab.id, { type: 'SCRAPE_DREAMTEARSOS_PRODUCTS' });
+    if (!scraped?.ok || !Array.isArray(scraped.items) || scraped.items.length === 0) {
+      statusEl.textContent = '⚠️ Không đọc được sản phẩm nào (hãy chuyển tới tab Quản lý kho và cuộn/chọn Tất cả).';
+      return;
+    }
+    statusEl.textContent = `⏳ Đang đẩy ${scraped.items.length} SP lên Dashboard...`;
+    const syncRes = await syncExternalPricesToBackend(s.backendUrl, s.backendApiKey, scraped.items);
+    if (!syncRes?.ok) {
+      statusEl.textContent = `❌ Lỗi: ${syncRes?.error || 'Không lưu được'}`;
+      return;
+    }
+    const bundle = await syncAllFromDashboard(s.backendUrl, s.backendApiKey);
+    if (bundle?.ok) {
+      const meta = await applyDashboardSync(bundle, parseKnowledgeDocument);
+      renderSyncStatus(meta);
+    }
+    statusEl.textContent = `✅ Đã cập nhật ${syncRes.updated} SP, thêm mới ${syncRes.created} SP từ DreamTearsOS!`;
+  } catch (err) {
+    statusEl.textContent = `❌ Hãy F5 trang dreamtearsos.com rồi thử lại (${err?.message || err})`;
+  }
 });
 
 $('saveSheetBtn').addEventListener('click', async () => {

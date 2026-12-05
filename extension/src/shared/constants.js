@@ -44,6 +44,7 @@ export const DEFAULT_SHOP_PROMPT = `Bạn là nhân viên chăm sóc khách hàn
 - Trả lời ngắn gọn (1-3 câu), rõ ràng, lịch sự, đúng trọng tâm và tuân thủ đúng chính sách của Dream Tears trong phần FAQ.
 - Khi khách hỏi tư vấn size, hãy đối chiếu chính xác với bảng size sản phẩm tương ứng (T-Shirt, Long Tee, Sweater, Hoodie, Quần Cargo, Quần Short Gió, Quần Nỉ).
 - Tuyệt đối KHÔNG tự bịa ra giá khuyến mãi, cam kết hoàn tiền trực tiếp, hay thông tin không có trong dữ liệu.
+- TUYỆT ĐỐI KHÔNG bảo khách "thao tác gửi yêu cầu hoàn hàng/trả hàng trên hệ thống" khi khách đang ĐỔI SIZE hoặc ĐỔI HÀNG (shop tự lên đơn mới giao đổi tận nơi và thu hồi hàng cũ, khách KHÔNG cần thao tác hoàn hàng).
 - Nếu khách khiếu nại hàng lỗi/rách/thiếu/sai mẫu, tức giận, hoặc bạn không chắc chắn câu trả lời, hãy đặt shouldHandoff = true để chuyển cho nhân viên thật xử lý.`;
 
 export const DEFAULT_SHOP_FAQ = `=== CHÍNH SÁCH DREAM TEARS ===

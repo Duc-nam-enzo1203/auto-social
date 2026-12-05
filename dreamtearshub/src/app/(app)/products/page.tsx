@@ -4,7 +4,7 @@ import { Plus } from "lucide-react";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { formatNumber } from "@/lib/format";
+import { formatNumber, formatVnd } from "@/lib/format";
 import { formatPriceRange, wholesaleOf } from "@/lib/products";
 import { PAGE_SIZE, pageParam, param, toQueryString, type SearchParams } from "@/lib/queries";
 import { Badge, EmptyState, PageHeader, Pagination, Table, Td, Th } from "@/components/ui";
@@ -111,7 +111,8 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
               <tr>
                 <Th className="w-10"><SelectAllCheckbox /></Th>
                 <Th>Sản phẩm</Th>
-                <Th align="right">Giá lẻ</Th>
+                <Th align="right">Giá TikTok</Th>
+                <Th align="right">Giá ngoài</Th>
                 <Th align="right">Giá sỉ</Th>
                 <Th align="right">Tồn kho</Th>
                 <Th>Trạng thái</Th>
@@ -137,6 +138,9 @@ export default async function ProductsPage({ searchParams }: PageProps<"/product
                       </Link>
                     </Td>
                     <Td align="right" className="whitespace-nowrap">{formatPriceRange(p.variants.map((v) => v.price))}</Td>
+                    <Td align="right" className="whitespace-nowrap font-semibold text-ink">
+                      {p.externalPrice ? formatVnd(p.externalPrice) : "—"}
+                    </Td>
                     <Td align="right" className="whitespace-nowrap font-semibold">
                       {formatPriceRange(p.variants.map((v) => wholesaleOf(v, p)))}
                     </Td>

@@ -7,6 +7,7 @@ type ProductValues = {
   status: string | null;
   imageUrl: string | null;
   wholesalePrice: number | null;
+  externalPrice: number | null;
   note: string | null;
   tiktokId: string | null;
 };
@@ -54,6 +55,9 @@ export function ProductFields({ product, categories, withVariant }: { product?: 
             <input name="wholesalePrice" defaultValue={product?.wholesalePrice ? nf.format(product.wholesalePrice) : ""} inputMode="numeric" placeholder="VD: 180k" className="field num" />
           </Field>
         )}
+        <Field label="Giá ngoài / Fanpage (₫)" hint="Giá báo khách khi tư vấn Fanpage">
+          <input name="externalPrice" defaultValue={product?.externalPrice ? nf.format(product.externalPrice) : ""} inputMode="numeric" placeholder="VD: 299k" className="field num" />
+        </Field>
         <Field label="Trạng thái">
           <input name="status" defaultValue={product?.status ?? ""} placeholder="Trên kệ, Ngừng bán…" className="field" />
         </Field>

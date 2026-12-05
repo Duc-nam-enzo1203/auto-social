@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
       colors: variantNames,
       sizes: variantNames,
       price: minPrice,
+      externalPrice: p.externalPrice ?? null,
       stock: totalStock,
       imageUrl: p.imageUrl || images[0] || "",
       images,

@@ -73,7 +73,12 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
       </header>
 
       <StatStrip>
-        <Stat label="Giá lẻ" value={formatPriceRange(product.variants.map((v) => v.price))} />
+        <Stat label="Giá TikTok" value={formatPriceRange(product.variants.map((v) => v.price))} />
+        <Stat
+          label="Giá ngoài (Fanpage)"
+          value={product.externalPrice ? formatVnd(product.externalPrice) : "Chưa đặt"}
+          noteTone={product.externalPrice ? undefined : "danger"}
+        />
         <Stat
           label="Giá sỉ"
           value={formatPriceRange(product.variants.map((v) => wholesaleOf(v, product)))}

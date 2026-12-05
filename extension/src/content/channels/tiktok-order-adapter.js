@@ -1,32 +1,55 @@
 /**
  * Content Script Adapter for TikTok Shop Order Detail page
  * (https://seller-vn.tiktok.com/order/detail?order_no=...).
- * Clicks eye/reveal icons to unmask buyer phone & address and extracts product/SKU info.
+ * Clicks eye/reveal icons to unmask buyer phone & address and extracts username, phone, address, and SKU.
  */
 (function () {
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function getCustomerCard() {
+    const titleEl = Array.from(document.querySelectorAll('div, span')).find(
+      (el) => (el.textContent || '').trim() === 'Chi tiết khách hàng'
+    );
+    return titleEl ? titleEl.closest('[class*="_card_"]') || titleEl.parentElement?.parentElement : null;
+  }
+
   function clickRevealEyeIcons() {
     let clicked = 0;
+    const scope = getCustomerCard() || document;
+    // Only click INVISIBLE / CLOSED eye icons (never click close_phone_plaintext!)
     const candidates = Array.from(
-      document.querySelectorAll(
-        'svg.arco-icon-eye, [data-uid*="eye" i], [aria-label*="hiển thị" i], [aria-label*="show" i], [aria-label*="xem" i]'
+      scope.querySelectorAll(
+        'svg.arco-icon-eye_invisible, [data-log_click_for="open_phone_plaintext"]'
       )
     );
     for (const el of candidates) {
-      // Skip product image zoom overlay icons
       if (el.closest('.p-image-img-mask, .p-image-img-wrapper')) continue;
-      const clickable = el.closest('button, [role="button"], span[tabindex], a') || el;
+      const clickable = el.closest('span.sc-kGRGSO, button, [role="button"], span[tabindex], a') || el;
       try {
-        clickable.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        if (typeof clickable.click === 'function') {
+          clickable.click();
+        } else {
+          clickable.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        }
         clicked++;
       } catch {
         // Ignore click error
       }
     }
     return clicked;
+  }
+
+  function normalizeVnPhone(raw) {
+    let digits = String(raw || '').replace(/\D/g, '');
+    if (digits.startsWith('84') && digits.length >= 10) {
+      digits = '0' + digits.slice(2);
+    }
+    if (digits.length === 9 && !digits.startsWith('0')) {
+      digits = '0' + digits;
+    }
+    return digits;
   }
 
   function extractProductSummary() {
@@ -41,10 +64,11 @@
         .filter(Boolean);
       const name = lines[0] || '';
       const skuText = lines.find((l) => /^SKU người bán:/i.test(l)) || '';
+      const cleanSku = skuText.replace(/^SKU người bán:\s*/i, '').trim();
+      if (cleanSku) return cleanSku;
       const qtyText = lines.find((l) => /₫\s*x\s*\d+/i.test(l)) || '';
       const variant = lines.find((l) => l !== name && l !== skuText && l !== qtyText && l.length <= 40) || '';
-      const cleanSku = skuText.replace(/^SKU người bán:\s*/i, '').trim();
-      return [cleanSku || name, variant].filter(Boolean).join(' · ');
+      return [name, variant].filter(Boolean).join(' · ');
     }
     const bodyText = document.body?.innerText || '';
     const m = bodyText.match(/SKU người bán:\s*([^\n]+)/i);
@@ -52,69 +76,72 @@
   }
 
   function extractBuyerInfo() {
-    const bodyText = document.body?.innerText || '';
-    const lines = bodyText
+    const card = getCustomerCard();
+    if (!card) {
+      return { customerName: '', phone: '', address: '' };
+    }
+
+    const cardLines = (card.innerText || '')
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
 
-    // Find unmasked Vietnamese phone number
-    const phoneMatch = bodyText.match(/(?:\+?84|0)(?:[\s.\-_]*\d){8,10}/);
-    const phone = phoneMatch ? phoneMatch[0].replace(/[\s.\-_]/g, '') : '';
+    // 1. Username ("Tên người dùng" -> next line, e.g. "anh.kit6835")
+    let username = '';
+    const userIdx = cardLines.findIndex((l) => /^Tên người dùng$/i.test(l));
+    if (userIdx >= 0 && cardLines[userIdx + 1] && !/^Địa chỉ/i.test(cardLines[userIdx + 1])) {
+      username = cardLines[userIdx + 1];
+    }
 
-    // Find address section near "Thông tin người nhận" / "Địa chỉ giao hàng" / "Địa chỉ" or around phone line
-    let customerName = '';
+    // 2. Shipping address block ("Địa chỉ giao hàng")
+    let recipientName = '';
+    let phone = '';
     let address = '';
 
-    const addrLabelIdx = lines.findIndex((l) =>
-      /^(Địa chỉ giao hàng|Địa chỉ nhận hàng|Thông tin người nhận|Người nhận)/i.test(l)
-    );
-    if (addrLabelIdx >= 0) {
-      const slice = lines.slice(addrLabelIdx + 1, addrLabelIdx + 6);
-      const addrCandidate = slice.find(
-        (l) =>
-          l.length >= 12 &&
-          !/(?:\+?84|0)\d{8,10}/.test(l) &&
-          /(?:phường|xã|quận|huyện|tp\.|thành phố|tỉnh|đường|số|thôn|xóm|khu|chung cư|,\s*[A-ZÀ-Ỹ])/i.test(l)
+    const addrIdx = cardLines.findIndex((l) => /^(Địa chỉ giao hàng|Địa chỉ nhận hàng|Thông tin người nhận)/i.test(l));
+    const addrLines = addrIdx >= 0 ? cardLines.slice(addrIdx + 1) : cardLines;
+
+    const phoneLineIdx = addrLines.findIndex((l) => /(?:\(\+?84\)|\+?84|0)(?:[\s.\-_]*\d){8,10}/.test(l));
+    if (phoneLineIdx >= 0) {
+      const m = addrLines[phoneLineIdx].match(/(?:\(\+?84\)|\+?84|0)(?:[\s.\-_]*\d){8,10}/);
+      if (m) phone = normalizeVnPhone(m[0]);
+      if (phoneLineIdx > 0) recipientName = addrLines[phoneLineIdx - 1];
+      const rawAddrLines = addrLines
+        .slice(phoneLineIdx + 1)
+        .filter((l) => l && !/^\*+$/.test(l) && !/^\*{4,}/.test(l));
+      address = rawAddrLines.join('\n').trim();
+    } else {
+      const fallbackAddr = addrLines.filter(
+        (l) => l.length >= 10 && !/^\*{4,}/.test(l) && /(?:,|phường|xã|quận|huyện|tp|tỉnh|việt nam)/i.test(l)
       );
-      if (addrCandidate) address = addrCandidate;
-      const nameCandidate = slice.find(
-        (l) => l !== address && !/(?:\+?84|0)\d{8,10}/.test(l) && l.length >= 2 && l.length <= 45
-      );
-      if (nameCandidate) customerName = nameCandidate;
+      address = fallbackAddr.join('\n').trim();
     }
 
-    if (!address && phone) {
-      const phoneIdx = lines.findIndex((l) => l.replace(/[\s.\-_]/g, '').includes(phone));
-      if (phoneIdx >= 0) {
-        const nearby = lines.slice(Math.max(0, phoneIdx - 2), phoneIdx + 4);
-        const addrCandidate = nearby.find(
-          (l) =>
-            l.length >= 12 &&
-            !l.replace(/[\s.\-_]/g, '').includes(phone) &&
-            /(?:,|phường|xã|quận|huyện|tp|tỉnh|đường)/i.test(l)
-        );
-        if (addrCandidate) address = addrCandidate;
-        if (!customerName && phoneIdx > 0 && lines[phoneIdx - 1].length <= 45) {
-          customerName = lines[phoneIdx - 1];
-        }
-      }
-    }
-
-    return { customerName, phone, address };
+    return {
+      customerName: username || recipientName,
+      phone,
+      address,
+    };
   }
 
   async function extractOrderDetail() {
-    // Wait up to 4s for order detail content to render
+    // Wait up to 4s for customer card / order detail content to render
     for (let i = 0; i < 8; i++) {
       const txt = document.body?.innerText || '';
-      if (/SKU người bán:|Thông tin người nhận|Địa chỉ giao hàng/i.test(txt)) break;
+      if (/Chi tiết khách hàng|Địa chỉ giao hàng|SKU người bán:/i.test(txt)) break;
       await sleep(500);
     }
 
-    const clicked = clickRevealEyeIcons();
-    if (clicked > 0) {
-      await sleep(950);
+    // Click all closed-eye icons and wait until masked asterisks unmask (up to 2.5s)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const clicked = clickRevealEyeIcons();
+      if (clicked === 0) break;
+      for (let w = 0; w < 10; w++) {
+        await sleep(250);
+        const card = getCustomerCard();
+        const stillMasked = card && card.querySelector('svg.arco-icon-eye_invisible, [data-log_click_for="open_phone_plaintext"]');
+        if (!stillMasked) break;
+      }
     }
 
     const urlParams = new URLSearchParams(window.location.search);

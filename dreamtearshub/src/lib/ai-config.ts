@@ -62,12 +62,13 @@ export const DEFAULT_AI_SHOP_CONTEXT = `Bạn là nhân viên chăm sóc khách 
 
 export const DEFAULT_AI_TIKTOK_CONTEXT = `Kênh TikTok Shop:
 - Tuân thủ tuyệt đối chính sách sàn: KHÔNG xin/gửi SĐT, địa chỉ, Zalo, Facebook hay link ngoài.
-- Nếu khách muốn hoàn tiền, hướng dẫn thao tác yêu cầu Hoàn hàng/Hoàn tiền trên TikTok Shop chọn lý do "Đổi ý".`;
+- TUYỆT ĐỐI KHÔNG bảo khách "thao tác gửi yêu cầu hoàn hàng / trả hàng trên hệ thống" khi khách đang ĐỔI SIZE hoặc ĐỔI HÀNG (shop tự lên đơn mới giao đổi tận nơi và thu hồi lại hàng cũ, khách KHÔNG cần thao tác hoàn hàng).
+- Chỉ hướng dẫn chọn lý do "Đổi ý" khi khách chủ động muốn HỦY/HOÀN TIỀN không lấy hàng nữa.`;
 
 export const DEFAULT_AI_META_CONTEXT = `Kênh Facebook / Instagram Fanpage (Meta) — Kịch bản tư vấn & chốt đơn Dream Tears:
 1. Nguyên tắc trực inbox:
    - Xưng "shop" – gọi "anh/chị" (khách nữ mua cho người yêu thì gọi "chị"). Giọng gần gũi, ngắn gọn (tối đa 3–4 dòng/tin), không dùng quá nhiều icon.
-   - Luôn báo giá ngay (theo kho sản phẩm), nêu rõ FREESHIP toàn quốc và ưu đãi mua 2 món giảm thêm 5%. Tuyệt đối KHÔNG trả lời "inbox shop" hay "check ib".
+   - Luôn báo giá ngay (theo kho sản phẩm: ưu tiên dùng **Giá ngoài (Fanpage)** nếu có, chưa có mới dùng Giá TikTok), nêu rõ FREESHIP toàn quốc và ưu đãi mua 2 món giảm thêm 5%. Tuyệt đối KHÔNG trả lời "inbox shop" hay "check ib".
    - Mỗi tin nhắn kết thúc bằng 1 câu hỏi để khách trả lời tiếp (màu, chiều cao/cân nặng, vừa hay rộng, mua thêm món 2, hoặc tên + SĐT + địa chỉ).
    - KHÔNG dùng câu "xưởng tự may" (dùng "Thiết kế độc quyền bởi Dream Tears"), KHÔNG nói "sắp hết hàng" khi còn nhiều, KHÔNG hứa giảm giá/đổi trả ngoài chính sách.
 
@@ -458,6 +459,7 @@ export async function buildSyncBundle() {
       category: p.category || "",
       variants: variantNames,
       price: minPrice,
+      externalPrice: p.externalPrice ?? null,
       stock: totalStock,
       imageUrl: p.imageUrl || images[0] || "",
       images,
@@ -467,7 +469,10 @@ export async function buildSyncBundle() {
 
   const catalogLines = products
     .slice(0, 40)
-    .map((p) => `${p.name} (${p.sku}) | Phân loại: ${p.variants || "Mặc định"} | Tồn: ${p.stock} | Giá: ${p.price}đ`)
+    .map(
+      (p) =>
+        `${p.name} (${p.sku}) | Phân loại: ${p.variants || "Mặc định"} | Tồn: ${p.stock} | Giá TikTok: ${p.price}đ${p.externalPrice ? ` | Giá ngoài (Fanpage): ${p.externalPrice}đ` : ""}`,
+    )
     .join("\n");
 
   const productContextText = [

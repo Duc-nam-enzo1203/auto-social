@@ -421,6 +421,66 @@ export async function generateGeminiReply({
 }
 
 /**
+ * Uses Gemini Vision to check if customer-submitted exchange photos clearly show an intact product tag/label.
+ * @returns {Promise<{ hasTag: 'yes' | 'no' | 'unclear' | 'skipped', reason: string }>}
+ */
+export async function verifyTagPhotoWithGemini({
+  apiKey,
+  model = 'gemini-3.8-flash',
+  imageUrls = [],
+  fetchImpl = fetch,
+}) {
+  if (!apiKey || !Array.isArray(imageUrls) || imageUrls.length === 0 || typeof btoa !== 'function') {
+    return { hasTag: 'skipped', reason: 'missing_api_key_or_images' };
+  }
+
+  const imageParts = (
+    await Promise.all(imageUrls.slice(-2).map((u) => fetchImageAsInlineData(u, fetchImpl)))
+  ).filter(Boolean);
+
+  if (imageParts.length === 0) {
+    return { hasTag: 'skipped', reason: 'unable_to_fetch_images' };
+  }
+
+  const promptText = [
+    'Bạn là nhân viên kiểm tra điều kiện đổi hàng của shop thời trang Dream Tears.',
+    'Hãy quan sát kỹ hình ảnh khách hàng gửi và trả lời: Sản phẩm trong ảnh có nhìn thấy rõ TEM MÁC / TAG GIẤY TREO hoặc TEM VẢI CỔ ÁO / SƯỜN ÁO còn nguyên vẹn gắn trên sản phẩm hay không?',
+    '- Trả về "yes" nếu thấy rõ tag giấy treo hoặc tem vải/nhãn mác gắn trên áo/quần.',
+    '- Trả về "no" nếu ảnh chỉ chụp mặt áo/quần gấp lại không thấy tem mác, ảnh màn hình đơn hàng, hoặc không có tem mác.',
+    '- Trả về "unclear" nếu ảnh quá mờ, tối, chụp quá xa không thể xác định được có tem mác hay không.',
+    'Chỉ trả về JSON hợp lệ theo schema: {"hasTag":"yes|no|unclear","reason":"mô tả ngắn gọn bằng tiếng Việt"}',
+  ].join('\n');
+
+  const body = {
+    contents: [{ role: 'user', parts: [{ text: promptText }, ...imageParts] }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+    },
+  };
+
+  try {
+    const response = await callGeminiWithFallback({
+      apiKey: apiKey.trim(),
+      model,
+      body,
+      fetchImpl,
+    });
+    if (!response.ok) {
+      return { hasTag: 'skipped', reason: `http_${response.status}` };
+    }
+    const data = await response.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    const hasTag = ['yes', 'no', 'unclear'].includes(parsed.hasTag) ? parsed.hasTag : 'unclear';
+    return { hasTag, reason: String(parsed.reason || '') };
+  } catch {
+    return { hasTag: 'skipped', reason: 'vision_check_failed' };
+  }
+}
+
+/**
  * Tests the Gemini API key and model with a tiny request.
  * @param {string} apiKey
  * @param {string} model

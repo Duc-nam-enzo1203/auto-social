@@ -242,6 +242,25 @@ const EVAL_CASES = [
     check: (res) => res.action === 'reply' && /ghi nhận đổi sang size S/i.test(res.replyText) && !/chưa nhận được hàng/i.test(res.replyText),
   },
   {
+    name: 'phi.long.v45: Shop xin ảnh tem mác -> khách gửi [ảnh] + "dây shop" + "size s đó ạ" -> chốt đổi size (KHÔNG kêu hoàn hàng)',
+    input: {
+      lastCustomerMessage: 'size s đó ạ',
+      hasMediaOnly: false,
+      hasTrailingMedia: false,
+      orderContext: 'Đơn #587316587205599999 | Trạng thái: Đã giao hàng',
+      messages: [
+        { sender: 'shop', text: 'Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác nhé ạ!' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'customer', text: 'dây shop' },
+        { sender: 'customer', text: 'size s đó ạ' },
+      ],
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      res.ruleName === 'Policy: Xác nhận đổi size' &&
+      /không cần thao tác hoàn hàng/i.test(res.replyText),
+  },
+  {
     name: 'Câu hỏi ngoài kịch bản: "Chất vải này giặt máy có bị ra màu không ạ?" -> đẩy sang AI',
     input: { lastCustomerMessage: 'Chất vải này giặt máy có bị ra màu không ạ?' },
     check: (res) => res.action === 'skip' && res.reason === 'no_rule_and_no_ai',

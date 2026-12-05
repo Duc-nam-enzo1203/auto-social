@@ -70,8 +70,8 @@ export function evaluateExchangeFollowup(
     };
   }
 
-  // Only inspect the most recent 4 messages before the current customer turn
-  const startIdx = Math.max(0, messages.length - 5);
+  // Inspect up to the most recent 10 messages before the current customer turn
+  const startIdx = Math.max(0, messages.length - 11);
   let lastAskPhotoIdx = -1;
   let askedWhichSize = false;
 
@@ -95,7 +95,11 @@ export function evaluateExchangeFollowup(
   const isShortAck = /^(đây|đây ạ|đây shop|gửi shop|em gửi|mình gửi|ảnh đây|ok|dạ|vâng)\b/i.test(normMsg);
   const isShortPhotoMessage = hasMediaOnly || (hasTrailingMedia && normMsg.length <= 35);
 
-  if (askedWhichSize && mentionsTargetSize) {
+  const recentMediaSinceAsk =
+    lastAskPhotoIdx >= 0 &&
+    messages.slice(lastAskPhotoIdx + 1).some((m) => m?.sender === 'customer' && Boolean(m.hasMedia));
+
+  if ((askedWhichSize || (lastAskPhotoIdx >= 0 && (historyState.alreadyReceivedTagPhoto || isShortPhotoMessage))) && mentionsTargetSize) {
     return {
       source: 'Policy: Xác nhận đổi size',
       replyText:
@@ -115,14 +119,7 @@ export function evaluateExchangeFollowup(
     };
   }
 
-  if (lastAskPhotoIdx >= 0 && !historyState.alreadyReceivedTagPhoto && isShortPhotoMessage) {
-    if (mentionsTargetSize) {
-      return {
-        source: 'Policy: Xác nhận đổi size',
-        replyText:
-          'Dạ, shop đã hỗ trợ đổi size thành công cho mình rồi ạ, hiện tại bộ phận xử lý đổi trả của shop đang hơi quá tải do lượng đơn tăng cao nên thời gian kiểm tra và xử lý có thể chậm hơn bình thường một chút ạ. Mong bạn thông cảm và chờ shop thêm nhé. Mình vui lòng đợi đơn hàng mới ship giao và đổi trả nhận sản phẩm size mới lại và không cần thao tác hoàn hàng, lưu ý chính sách đổi trả bên shop không nhận hỗ trợ phí vận chuyển nha ạ.',
-      };
-    }
+  if (lastAskPhotoIdx >= 0 && (!historyState.alreadyReceivedTagPhoto || recentMediaSinceAsk) && (isShortPhotoMessage || recentMediaSinceAsk)) {
     return {
       source: 'Policy: Hỏi size cần đổi',
       replyText: 'Dạ shop đã nhận được ảnh rồi ạ. Bạn muốn đổi sang size gì để shop hỗ trợ mình nhé ạ?',
@@ -264,6 +261,7 @@ export async function runConversationPipeline({
   syncedProducts = [],
   messageHash = '',
   generateAiReply = null,
+  verifyTagPhoto = null,
   lookupJtOrder = null,
   syncOrderToSheet = null,
 }) {
@@ -351,6 +349,58 @@ export async function runConversationPipeline({
     productContext
   );
   if (exchangeFollowup) {
+    const alreadyConfirmedTagEarlier = messages
+      .slice(0, -1)
+      .some((m) => m?.sender === 'shop' && /đã nhận được ảnh/i.test(m.text || ''));
+    const shouldVerifyTag =
+      !alreadyConfirmedTagEarlier &&
+      (exchangeFollowup.source === 'Policy: Hỏi size cần đổi' ||
+        exchangeFollowup.source === 'Policy: Xác nhận đổi size') &&
+      Array.isArray(imageUrls) &&
+      imageUrls.length > 0 &&
+      Boolean(settings.useGeminiFallback && settings.geminiApiKey) &&
+      typeof verifyTagPhoto === 'function';
+
+    if (shouldVerifyTag) {
+      const tagCheck = await verifyTagPhoto({
+        apiKey: settings.geminiApiKey,
+        model: settings.geminiModel,
+        imageUrls,
+      }).catch(() => ({ hasTag: 'skipped', reason: 'error' }));
+
+      if (tagCheck?.hasTag === 'no') {
+        return buildSafeReplyResponse(
+          {
+            action: 'reply',
+            source: 'rule',
+            ruleName: 'Policy: Nhắc chụp rõ tem mác',
+            replyText:
+              'Dạ shop đã nhận được ảnh, nhưng chưa thấy rõ phần tem mác/tag của sản phẩm ạ. Mình vui lòng chụp cận giúp shop ảnh sản phẩm còn nguyên tem mác (tag giấy hoặc tem cổ áo) để shop kiểm tra và hỗ trợ đổi size cho mình nhé ạ!',
+            conversationId,
+            messageHash,
+            logEntry: {
+              type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+              source: 'Policy: Nhắc chụp rõ tem mác (Vision)',
+              conversationId,
+              customerName,
+              customerMessage: lastCustomerMessage || '[Hình ảnh]',
+              replyText:
+                'Dạ shop đã nhận được ảnh, nhưng chưa thấy rõ phần tem mác/tag của sản phẩm ạ. Mình vui lòng chụp cận giúp shop ảnh sản phẩm còn nguyên tem mác (tag giấy hoặc tem cổ áo) để shop kiểm tra và hỗ trợ đổi size cho mình nhé ạ!',
+            },
+          },
+          lastCustomerMessage,
+          channel
+        );
+      }
+
+      if (tagCheck?.hasTag === 'unclear') {
+        return {
+          action: 'handoff',
+          reason: `Ảnh tem mác chưa rõ (${tagCheck.reason || 'ảnh mờ/che khuất'}), cần nhân viên kiểm tra trực tiếp`,
+        };
+      }
+    }
+
     if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && typeof syncOrderToSheet === 'function') {
       const sizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
       const targetSize = sizeMatch ? sizeMatch[1].toUpperCase() : '';
@@ -365,6 +415,7 @@ export async function runConversationPipeline({
         channel: channel === 'meta' ? 'Meta' : 'TikTok',
         orderType: 'Đơn đổi',
         exchangeType: isShopFault ? 'shop_fault' : 'normal',
+        targetSize,
         customerId: effectiveCustomerId,
         customerName,
         phone,
@@ -699,14 +750,17 @@ export async function runConversationPipeline({
       lastCustomerMessage,
       channel
     );
-    const imageUrlsToAttach = selectProductImagesForReply({
-      syncedProducts,
-      productContext,
-      orderContext,
-      messages,
-      lastCustomerMessage,
-      replyText: safeRes.replyText,
-    });
+    const imageUrlsToAttach =
+      channel === 'meta'
+        ? selectProductImagesForReply({
+            syncedProducts,
+            productContext,
+            orderContext,
+            messages,
+            lastCustomerMessage,
+            replyText: safeRes.replyText,
+          })
+        : [];
     return imageUrlsToAttach.length > 0 ? { ...safeRes, imageUrlsToAttach } : safeRes;
   } catch (err) {
     return { action: 'error', error: err.message || 'Lỗi gọi Gemini API' };

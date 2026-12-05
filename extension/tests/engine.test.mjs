@@ -742,3 +742,55 @@ test('selectProductImagesForReply picks up to 3 product photos on Meta ad quote 
   });
   assert.deepEqual(sizeImgs, ['https://img.test/size-lt11.jpg', 'https://img.test/1.jpg']);
 });
+
+test('pipeline verifies exchange tag photos via Vision (no -> ask tag, unclear -> handoff, yes -> confirm)', async () => {
+  const basePayload = {
+    channel: 'tiktok',
+    conversationId: 'conv-tag-1',
+    customerName: 'Khách Tag',
+    orderContext: 'Đơn #587417760817973246 | Trạng thái: Đã giao hàng | SP: LT7 - ĐEN - L',
+    imageUrls: ['https://img.test/shirt.jpg'],
+    messages: [
+      { sender: 'shop', text: 'Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác nhé ạ!' },
+      { sender: 'customer', text: '', hasMedia: true, mediaUrl: 'https://img.test/shirt.jpg' },
+      { sender: 'customer', text: 'size s ạ' },
+    ],
+    lastCustomerMessage: 'size s ạ',
+  };
+  const aiSettings = { ...DEFAULT_SETTINGS, useGeminiFallback: true, geminiApiKey: 'AIzaTestKey' };
+
+  let sheetCalled = false;
+  const noTagRes = await runConversationPipeline({
+    payload: basePayload,
+    settings: aiSettings,
+    verifyTagPhoto: async () => ({ hasTag: 'no', reason: 'Ảnh gấp áo không thấy tem mác' }),
+    syncOrderToSheet: async () => {
+      sheetCalled = true;
+      return { ok: true };
+    },
+  });
+  assert.equal(noTagRes.action, 'reply');
+  assert.equal(noTagRes.ruleName, 'Policy: Nhắc chụp rõ tem mác');
+  assert.equal(sheetCalled, false);
+
+  const unclearRes = await runConversationPipeline({
+    payload: basePayload,
+    settings: aiSettings,
+    verifyTagPhoto: async () => ({ hasTag: 'unclear', reason: 'Ảnh quá mờ' }),
+  });
+  assert.equal(unclearRes.action, 'handoff');
+  assert.match(unclearRes.reason, /Ảnh tem mác chưa rõ/);
+
+  const yesRes = await runConversationPipeline({
+    payload: basePayload,
+    settings: aiSettings,
+    verifyTagPhoto: async () => ({ hasTag: 'yes', reason: 'Thấy rõ tag giấy Dream Tears' }),
+    syncOrderToSheet: async () => {
+      sheetCalled = true;
+      return { ok: true, created: true };
+    },
+  });
+  assert.equal(yesRes.action, 'reply');
+  assert.equal(yesRes.ruleName, 'Policy: Xác nhận đổi size');
+  assert.equal(sheetCalled, true);
+});

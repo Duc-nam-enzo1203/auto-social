@@ -16,7 +16,7 @@ import {
 import { computeMessageHash } from '../shared/rules-engine.js';
 import { runConversationPipeline } from '../shared/pipeline.js';
 import { extractStylePairs, mergeLearnedExamples } from '../shared/style-learner.js';
-import { generateGeminiReply, testGeminiConnection } from '../shared/gemini-client.js';
+import { generateGeminiReply, testGeminiConnection, verifyTagPhotoWithGemini } from '../shared/gemini-client.js';
 import { appendOrderToSheet } from '../shared/sheet-client.js';
 import { syncOrderToBackend, searchBackendProducts, syncReplyLogToBackend } from '../shared/backend-client.js';
 import { queryJtOrder } from './jt-bridge.js';
@@ -141,15 +141,24 @@ async function handleProcessConversation(payload) {
         ) {
           const detail = await fetchTikTokOrderDetail(enrichedRow.platformOrderId).catch(() => null);
           if (detail) {
+            let finalItemSpec = enrichedRow.itemSpec;
+            if (detail.itemSpec) {
+              if (enrichedRow.targetSize) {
+                const replaced = detail.itemSpec.replace(
+                  /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i,
+                  enrichedRow.targetSize.toUpperCase()
+                );
+                finalItemSpec = replaced !== detail.itemSpec ? replaced : `${detail.itemSpec} (${enrichedRow.targetSize.toUpperCase()})`;
+              } else {
+                finalItemSpec = detail.itemSpec;
+              }
+            }
             enrichedRow = {
               ...enrichedRow,
               customerName: detail.customerName || enrichedRow.customerName,
               phone: detail.phone || enrichedRow.phone,
               address: detail.address || enrichedRow.address,
-              itemSpec:
-                detail.itemSpec && !String(enrichedRow.itemSpec || '').includes(detail.itemSpec)
-                  ? [detail.itemSpec, enrichedRow.itemSpec].filter(Boolean).join(' | ')
-                  : enrichedRow.itemSpec,
+              itemSpec: finalItemSpec,
             };
           }
         }
@@ -191,6 +200,7 @@ async function handleProcessConversation(payload) {
     syncedProducts,
     messageHash,
     generateAiReply: generateGeminiReply,
+    verifyTagPhoto: verifyTagPhotoWithGemini,
     lookupJtOrder: (q) => queryJtOrder({ ...q, cacheMinutes: settings.jtCacheMinutes ?? 5 }),
     syncOrderToSheet: syncOrderToBoth,
   });

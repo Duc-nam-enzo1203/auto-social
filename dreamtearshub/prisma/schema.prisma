@@ -397,6 +397,8 @@ model Product {
   sizeChartUrl   String?
   /// Default wholesale price for every variant without its own.
   wholesalePrice Int?
+  /// Off-platform / Fanpage price.
+  externalPrice  Int?
   note           String?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
