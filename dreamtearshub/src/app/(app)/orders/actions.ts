@@ -9,7 +9,7 @@ import { toDateInput } from "@/lib/format";
 import { markKocSamplesSent, ensureKocByHandle } from "@/lib/koc-orders";
 import { getSettings } from "@/lib/settings";
 import { formatOrderForSheet, getAiConfig } from "@/lib/ai-config";
-import { fetchOrdersFromAppsScript, syncOrderToAppsScript } from "@/lib/apps-script";
+import { fetchOrdersFromAppsScript, formatOrderItemsForSheet, syncOrderToAppsScript } from "@/lib/apps-script";
 import { normalizePhone, parsePrefix } from "@/lib/order-paste";
 import { addDays, parseDateInput, startOfDay } from "@/lib/format";
 
@@ -162,7 +162,7 @@ export async function saveOrder(id: number | null, _state: ActionState, fd: Form
         },
         aiConfig.orderFormatRules,
       );
-      const itemSpec = items.map((i) => (i.quantity > 1 ? `${i.productName} x${i.quantity}` : i.productName)).join(" + ");
+      const itemSpec = formatOrderItemsForSheet(items);
       const totalQty = items.reduce((s, i) => s + i.quantity, 0);
       await syncOrderToAppsScript(settings.appsScriptUrl, {
         date: toDateInput(orderDate),
@@ -295,7 +295,7 @@ export async function syncExternalDayToAppsScript(dateStr: string) {
       },
       aiConfig.orderFormatRules,
     );
-    const itemSpec = o.items.map((i) => (i.quantity > 1 ? `${i.productName} x${i.quantity}` : i.productName)).join(" + ");
+    const itemSpec = formatOrderItemsForSheet(o.items);
     const totalQty = o.items.reduce((s, i) => s + i.quantity, 0) || 1;
     const res = await syncOrderToAppsScript(settings.appsScriptUrl, {
       date: dayKey,

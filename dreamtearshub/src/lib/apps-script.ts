@@ -1,5 +1,38 @@
 const APPS_SCRIPT_TIMEOUT_MS = 10_000;
 
+/**
+ * Formats an OrderItem (or array of items) into short Sheet notation:
+ * "NW3 - TIÊU ĐẬM - M , AP40 - ĐEN - L"
+ */
+export function formatOrderItemsForSheet(
+  items: Array<{ sku?: string | null; productName: string; quantity?: number }>,
+): string {
+  return items
+    .map((item) => {
+      let label = String(item.sku || "").trim();
+      if (!label) {
+        const raw = String(item.productName || "").trim();
+        const mspMatch = raw.match(/MSP\s*:\s*([A-Za-z0-9\-]+)/i);
+        const variantPart = raw.includes("·") ? raw.split("·").slice(1).join("·").trim() : "";
+        if (mspMatch) {
+          const cleanVar = variantPart
+            .replace(/\([^)]*\)/g, "")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .join(" - ");
+          label = cleanVar ? `${mspMatch[1].toUpperCase()} - ${cleanVar}` : mspMatch[1].toUpperCase();
+        } else {
+          label = raw;
+        }
+      }
+      const qty = Number(item.quantity) || 1;
+      return qty > 1 ? `${label} x${qty}` : label;
+    })
+    .filter(Boolean)
+    .join(" , ");
+}
+
 export function isValidAppsScriptUrl(url: string) {
   const clean = String(url || "").trim();
   return /^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/i.test(clean);

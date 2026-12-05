@@ -6,7 +6,7 @@ import { generateJson } from "@/lib/gemini";
 import { markKocSamplesSent, ensureKocByHandle } from "@/lib/koc-orders";
 import { getSettings } from "@/lib/settings";
 import { formatOrderForSheet, getAiConfig } from "@/lib/ai-config";
-import { syncOrderToAppsScript } from "@/lib/apps-script";
+import { formatOrderItemsForSheet, syncOrderToAppsScript } from "@/lib/apps-script";
 import { EMPTY_STATUS, parsePrefix, parseMoney, normalizePhone, stripAccents, type RawOrder } from "@/lib/order-paste";
 import { buildSkuIndex, matchItem, type QuickCatalogItem, type QuickDraft, type QuickKind } from "@/lib/quick-order-types";
 
@@ -314,13 +314,16 @@ export async function saveQuickOrders(
         },
         aiConfig.orderFormatRules,
       );
-      const itemSpec = o.items
-        .map((i) => {
+      const itemSpec = formatOrderItemsForSheet(
+        o.items.map((i) => {
           const v = i.variantId ? variantById.get(i.variantId) : undefined;
-          const label = v ? variantLabel(v.product, v) : i.text;
-          return i.quantity > 1 ? `${label} x${i.quantity}` : label;
-        })
-        .join(" + ");
+          return {
+            sku: v?.sellerSku || null,
+            productName: v ? variantLabel(v.product, v) : i.text,
+            quantity: i.quantity,
+          };
+        }),
+      );
       const totalQty = o.items.reduce((s, i) => s + i.quantity, 0) || 1;
       await syncOrderToAppsScript(settings.appsScriptUrl, {
         date: toDateInput(orderDate),

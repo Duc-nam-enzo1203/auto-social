@@ -4,7 +4,7 @@ import { toDateInput } from "@/lib/format";
 import { normalizePhone } from "@/lib/order-paste";
 import { getSettings } from "@/lib/settings";
 import { formatOrderForSheet, getAiConfig } from "@/lib/ai-config";
-import { syncOrderToAppsScript } from "@/lib/apps-script";
+import { formatOrderItemsForSheet, syncOrderToAppsScript } from "@/lib/apps-script";
 import { handleCorsPreflight, jsonWithCors, verifyAutoSocialApiKey } from "@/lib/autosocial-auth";
 
 export async function OPTIONS(req: NextRequest) {
@@ -99,12 +99,13 @@ export async function POST(req: NextRequest) {
   });
 
   if (settings.appsScriptUrl && settings.appsScriptAutoSync === "true") {
+    const shortItemSpec = formatOrderItemsForSheet([{ productName: itemSpec, quantity: 1 }]);
     await syncOrderToAppsScript(settings.appsScriptUrl, {
       date: toDateInput(now),
       customerName: formatted.customerName,
       phone,
       address,
-      itemSpec,
+      itemSpec: shortItemSpec,
       quantity: 1,
       status: formatted.status,
       cod: formatted.cod,
