@@ -9,31 +9,51 @@
   }
 
   function getCustomerCard() {
-    const titleEl = Array.from(document.querySelectorAll('div, span')).find(
-      (el) => (el.textContent || '').trim() === 'Chi tiết khách hàng'
+    const titleEl = Array.from(document.querySelectorAll('div, span, h2, h3')).find((el) =>
+      /^(Chi tiết khách hàng|Thông tin khách hàng)$/i.test((el.textContent || '').trim())
     );
-    return titleEl ? titleEl.closest('[class*="_card_"]') || titleEl.parentElement?.parentElement : null;
+    if (titleEl) {
+      let cur = titleEl.parentElement;
+      for (let i = 0; i < 6 && cur && cur !== document.body; i++) {
+        const txt = cur.innerText || '';
+        if (/Địa chỉ giao hàng|Địa chỉ nhận hàng|Tên người dùng/i.test(txt)) {
+          return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return titleEl.closest('[class*="_card_"], [class*="card"]') || titleEl.parentElement?.parentElement || null;
+    }
+    const addrEl = Array.from(document.querySelectorAll('div, span')).find((el) =>
+      /^(Địa chỉ giao hàng|Địa chỉ nhận hàng)$/i.test((el.textContent || '').trim())
+    );
+    return addrEl ? addrEl.parentElement?.parentElement || addrEl.parentElement : null;
   }
 
-  function clickRevealEyeIcons() {
+  async function clickRevealEyeIcons() {
     let clicked = 0;
     const scope = getCustomerCard() || document;
     // Only click INVISIBLE / CLOSED eye icons (never click close_phone_plaintext!)
     const candidates = Array.from(
       scope.querySelectorAll(
-        'svg.arco-icon-eye_invisible, [data-log_click_for="open_phone_plaintext"]'
+        'svg.arco-icon-eye_invisible, [data-log_click_for="open_phone_plaintext"], [data-log_click_for*="open_" i][data-log_click_for*="plaintext" i], svg[class*="eye_invisible" i], svg[class*="eye-off" i]'
       )
     );
+    const seenTargets = new Set();
     for (const el of candidates) {
       if (el.closest('.p-image-img-mask, .p-image-img-wrapper')) continue;
-      const clickable = el.closest('span.sc-kGRGSO, button, [role="button"], span[tabindex], a') || el;
+      const logAttr = (el.getAttribute('data-log_click_for') || '').toLowerCase();
+      if (logAttr.includes('close')) continue;
+      const target = el.closest('span.sc-kGRGSO, button, [role="button"], span[tabindex], a') || el;
+      if (seenTargets.has(target)) continue;
+      seenTargets.add(target);
       try {
-        if (typeof clickable.click === 'function') {
-          clickable.click();
+        if (typeof target.click === 'function') {
+          target.click();
         } else {
-          clickable.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
         }
         clicked++;
+        await sleep(150);
       } catch {
         // Ignore click error
       }
@@ -108,11 +128,16 @@
       if (phoneLineIdx > 0) recipientName = addrLines[phoneLineIdx - 1];
       const rawAddrLines = addrLines
         .slice(phoneLineIdx + 1)
-        .filter((l) => l && !/^\*+$/.test(l) && !/^\*{4,}/.test(l));
+        .filter((l) => l && !/\*{3,}/.test(l) && !/^(?:\(\+?84\)|\+?84|0)[\d*\s.\-_()]{6,}$/.test(l));
       address = rawAddrLines.join('\n').trim();
     } else {
       const fallbackAddr = addrLines.filter(
-        (l) => l.length >= 10 && !/^\*{4,}/.test(l) && /(?:,|phường|xã|quận|huyện|tp|tỉnh|việt nam)/i.test(l)
+        (l) =>
+          l.length >= 10 &&
+          !/\*{3,}/.test(l) &&
+          !/^(?:\(\+?84\)|\+?84|0)[\d*\s.\-_()]{6,}$/.test(l) &&
+          !/(Chi tiết khách hàng|Tên người dùng|Địa chỉ giao hàng|Địa chỉ nhận hàng)/i.test(l) &&
+          (/(?:,|phường|xã|quận|huyện|tp|tỉnh|việt nam)/i.test(l) || addrLines.indexOf(l) >= 1)
       );
       address = fallbackAddr.join('\n').trim();
     }
@@ -125,23 +150,26 @@
   }
 
   async function extractOrderDetail() {
-    // Wait up to 4s for customer card / order detail content to render
-    for (let i = 0; i < 8; i++) {
-      const txt = document.body?.innerText || '';
-      if (/Chi tiết khách hàng|Địa chỉ giao hàng|SKU người bán:/i.test(txt)) break;
+    // Wait up to 6s specifically for "Chi tiết khách hàng" & "Địa chỉ giao hàng" to render
+    for (let i = 0; i < 12; i++) {
+      const card = getCustomerCard();
+      if (card && /Địa chỉ giao hàng|Địa chỉ nhận hàng/i.test(card.innerText || '')) break;
       await sleep(500);
     }
 
-    // Click all closed-eye icons and wait until masked asterisks unmask (up to 2.5s)
+    // Click each closed-eye icon once per attempt and wait until masked asterisks unmask
     for (let attempt = 0; attempt < 2; attempt++) {
-      const clicked = clickRevealEyeIcons();
+      const clicked = await clickRevealEyeIcons();
       if (clicked === 0) break;
-      for (let w = 0; w < 10; w++) {
+      for (let w = 0; w < 14; w++) {
         await sleep(250);
         const card = getCustomerCard();
-        const stillMasked = card && card.querySelector('svg.arco-icon-eye_invisible, [data-log_click_for="open_phone_plaintext"]');
-        if (!stillMasked) break;
+        const cardText = card?.innerText || '';
+        const hasVisibleEye = Boolean(card && card.querySelector('svg.arco-icon-eye_invisible, svg[class*="eye_invisible" i]'));
+        if (!hasVisibleEye && !/\*{4,}/.test(cardText)) break;
       }
+      const cardTextNow = getCustomerCard()?.innerText || '';
+      if (!/\*{4,}/.test(cardTextNow)) break;
     }
 
     const urlParams = new URLSearchParams(window.location.search);

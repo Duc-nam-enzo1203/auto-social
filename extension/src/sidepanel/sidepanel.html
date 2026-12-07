@@ -23,10 +23,11 @@
     </label>
   </header>
 
-  <!-- 3 MAIN TABS: TikTok | Fanpage | Settings -->
+  <!-- 4 MAIN TABS: TikTok | Fanpage | Test AI | Settings -->
   <nav class="sp-tabs" aria-label="Điều hướng chính">
     <button class="tab-btn active" type="button" data-tab="tiktok">TikTok</button>
     <button class="tab-btn" type="button" data-tab="fanpage">Fanpage</button>
+    <button class="tab-btn" type="button" data-tab="test-ai">Test AI</button>
     <button class="tab-btn" type="button" data-tab="settings">Settings</button>
   </nav>
 
@@ -84,6 +85,18 @@
           <span id="statusHint" class="hint-text"></span>
         </div>
         <div id="copilotStatsHint" class="hint-text"></div>
+      </div>
+
+      <div class="section-block form-stack">
+        <div class="section-head">
+          <h2>Lên đơn từ hội thoại gắn sao (TikTok)</h2>
+        </div>
+        <p class="hint-text">Tự lấy thông tin đơn (bấm con mắt mở SĐT/địa chỉ) + size đổi từ chat để đẩy lên Dashboard &amp; Sheet.</p>
+        <div class="btn-row" style="flex-wrap:wrap;">
+          <button id="createStarredActiveBtn" class="btn btn-primary" type="button">Lên đơn hội thoại đang mở</button>
+          <button id="batchCreateStarredBtn" class="btn btn-secondary" type="button">Quét tất cả đã gắn sao</button>
+        </div>
+        <div id="starredOrderStatus" class="hint-text"></div>
       </div>
 
       <div class="section-block form-stack">
@@ -203,7 +216,47 @@
       </div>
     </section>
 
-    <!-- TAB 3: SETTINGS (DÙNG CHUNG CHO SHOP: GEMINI AI + TÀI LIỆU + RULES + TÍCH HỢP) -->
+    <!-- TAB 3: TEST AI PLAYGROUND -->
+    <section id="tab-test-ai" class="tab-panel">
+      <div class="section-block form-stack">
+        <div class="section-head">
+          <h2>Chat thử kiểm tra AI &amp; Rules</h2>
+          <button id="testAiResetBtn" class="btn-link" type="button">Làm mới</button>
+        </div>
+        <div class="grid-2">
+          <label>
+            <span>Kênh giả lập</span>
+            <select id="testAiChannel">
+              <option value="tiktok">TikTok Shop</option>
+              <option value="meta">Fanpage (Meta)</option>
+            </select>
+          </label>
+          <label>
+            <span>Trạng thái đơn (TikTok)</span>
+            <select id="testAiOrderPreset">
+              <option value="">Không có đơn</option>
+              <option value="Đơn #587417760817973246 | Trạng thái: Đã giao hàng | SP: LT7 - ĐEN - L">Đã giao hàng (LT7)</option>
+              <option value="Đơn #587417760817973246 | Trạng thái: Đang trung chuyển | SP: LT7 - ĐEN - L">Đang trung chuyển</option>
+            </select>
+          </label>
+        </div>
+        <label>
+          <span>Ngữ cảnh bài quảng cáo / sản phẩm (tùy chọn)</span>
+          <input type="text" id="testAiContextInput" placeholder="VD: NORTH ATELIER SWEATER | DREAM TEARS®" />
+        </label>
+
+        <div id="testAiChatBox" class="test-chat-box">
+          <div class="empty-state">Nhập tin nhắn khách hàng bên dưới để kiểm tra AI trả lời theo Rules, Tài liệu &amp; Gemini.</div>
+        </div>
+
+        <div class="input-group">
+          <input type="text" id="testAiInput" placeholder="Nhập tin nhắn khách (VD: 1m75 72kg mặc size gì)..." />
+          <button type="button" id="testAiSendBtn" class="btn btn-primary">Gửi thử</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: SETTINGS (DÙNG CHUNG CHO SHOP) -->
     <section id="tab-settings" class="tab-panel">
       <!-- GEMINI AI -->
       <div class="section-block form-stack">

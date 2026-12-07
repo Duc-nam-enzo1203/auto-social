@@ -32,7 +32,7 @@ export const SIZE_CHARTS = {
   sweater: {
     id: 'sweater',
     name: 'Áo Sweater',
-    aliases: ['sweater', 'ao ni', 'co tron', 'nw', 'beyond reality'],
+    aliases: ['sweater', 'ao ni', 'co tron', 'set bo', 'nw', 'beyond reality'],
     rows: [
       { size: 'M', minH: 0, maxH: 172, minW: 0, maxW: 60, heightLabel: '< 1m72', weightLabel: '< 60kg', specs: 'Ngang 62, Dài 60, Tay 52' },
       { size: 'L', minH: 173, maxH: 176, minW: 61, maxW: 71, heightLabel: '> 1m73', weightLabel: '61 - 71kg', specs: 'Ngang 64, Dài 62, Tay 53' },
@@ -128,21 +128,37 @@ export function parseBodyMetrics(text) {
  * @returns {typeof SIZE_CHARTS[keyof typeof SIZE_CHARTS] | null}
  */
 export function detectProductChart(messageText, productContext = '') {
-  const combined = `${stripDiacritics(messageText)} ${stripDiacritics(productContext)}`.trim();
-  if (!combined) return null;
+  const msgNorm = stripDiacritics(messageText);
+  const prodNorm = stripDiacritics(productContext);
+  if (!msgNorm && !prodNorm) return null;
 
   // Check more specific aliases first (long_tee before tshirt, short_gio/cargo/quan_ni)
   const order = ['long_tee', 'tshirt', 'hoodie', 'sweater', 'cargo', 'short_gio', 'quan_ni'];
-  for (const key of order) {
-    const chart = SIZE_CHARTS[key];
-    for (const alias of chart.aliases) {
-      const re = new RegExp(`\\b${alias.replace(/\s+/g, '\\s+')}\\b`, 'i');
-      if (re.test(combined)) {
-        return chart;
+
+  const matchPass = (text, includeShortCodes) => {
+    if (!text) return null;
+    for (const key of order) {
+      const chart = SIZE_CHARTS[key];
+      for (const alias of chart.aliases) {
+        if (!includeShortCodes && alias.length <= 2) continue;
+        if (includeShortCodes && alias.length > 2) continue;
+        const re = new RegExp(`\\b${alias.replace(/\s+/g, '\\s+')}\\b`, 'i');
+        if (re.test(text)) {
+          return chart;
+        }
       }
     }
-  }
-  return null;
+    return null;
+  };
+
+  // Pass 1: descriptive names in customer message, then product context
+  return (
+    matchPass(msgNorm, false) ||
+    matchPass(prodNorm, false) ||
+    // Pass 2: 2-letter SKU codes as fallback
+    matchPass(msgNorm, true) ||
+    matchPass(prodNorm, true)
+  );
 }
 
 function isSizeQuestion(text) {
@@ -150,7 +166,7 @@ function isSizeQuestion(text) {
   if (!norm) return false;
   // Exclude exchange/return or fit-complaint requests (handled by documents.md rules)
   if (
-    /\b(doi size|doi sz|doi sang size|doi thanh size|doi cho|doi hang|tra hang|hoan hang|tem mac|mac rong|mac chat|ho tro)\b/.test(
+    /\b(doi size|doi sz|doi sang size|doi thanh size|doi cho|doi hang|muon doi|can doi|doi giup|doi lai|xin doi|tra hang|hoan hang|tem mac|mac rong|mac chat|ho tro)\b/.test(
       norm
     )
   ) {
@@ -206,10 +222,21 @@ export function adviseSize(messageText, productContext = '') {
   const chart = detectProductChart(messageText, productContext);
   const hasMetrics = metrics.heightCm !== null || metrics.weightKg !== null;
 
+  if (metrics.weightKg !== null && metrics.weightKg > 85) {
+    return {
+      matched: true,
+      chartName: chart?.name || 'Ngoài bảng size (>85kg)',
+      reply:
+        'Dạ hiện tại các mẫu bên shop size lớn nhất là XL (phù hợp tối đa khoảng 85kg) nên với cân nặng của mình mặc sẽ bị chật ạ. Rất xin lỗi mình vì shop chưa có size lớn hơn phù hợp với mình rồi ạ!',
+    };
+  }
+
   if (chart && hasMetrics) {
     const rec = pickBestRow(chart, metrics);
     if (rec) {
       const { primary, alt } = rec;
+      const primaryIdx = chart.rows.indexOf(primary);
+      const isMaxSize = primaryIdx === chart.rows.length - 1;
       const metricDesc = [
         metrics.heightCm ? `${(metrics.heightCm / 100).toFixed(2).replace(/\.?0+$/, '')}m` : null,
         metrics.weightKg ? `${metrics.weightKg}kg` : null,
@@ -217,11 +244,26 @@ export function adviseSize(messageText, productContext = '') {
         .filter(Boolean)
         .join(' - ');
 
-      let reply = `Dạ với thông số ${metricDesc}, mẫu ${chart.name} bên shop mình mặc vừa đẹp size ${primary.size} (${primary.specs}) ạ.`;
-      if (alt) {
+      const normMsg = stripDiacritics(messageText);
+      const asksLength = /\b(coc|bi ngan|co ngan|mac ngan|dai bao nhieu)\b/.test(normMsg);
+
+      let reply = `Dạ với thông số ${metricDesc}, mẫu ${chart.name} bên shop mình phù hợp size ${primary.size} (${primary.specs}) ạ.`;
+      if (asksLength) {
+        const subjectLabel = metrics.weightKg === null ? 'chiều cao' : 'thông số';
+        const weightNote =
+          metrics.weightKg === null
+            ? isMaxSize
+              ? ` (size ${primary.size} là size lớn nhất bên shop, phù hợp tối đa 85kg — bạn cho shop xin thêm cân nặng để tư vấn chuẩn hơn nhé ạ!)`
+              : ' (bạn cho shop xin thêm cân nặng để tư vấn chuẩn size nhất nhé ạ!)'
+            : '.';
+        reply = `Dạ với ${subjectLabel} ${metricDesc}, mẫu ${chart.name} size ${primary.size} có thông số ${primary.specs} ạ${weightNote}`;
+      } else if (alt) {
         reply += ` Nếu thích mặc gọn vừa vặn hơn thì mình có thể cân nhắc size ${alt.size}, còn thích rộng thoải mái thì chọn size ${primary.size} nhé ạ!`;
+      } else if (!isMaxSize) {
+        const nextSize = chart.rows[primaryIdx + 1].size;
+        reply += ` Nếu mình thích mặc rộng thoải mái hơn có thể tăng lên size ${nextSize} giúp shop nhé ạ!`;
       } else {
-        reply += ' Nếu mình thích mặc rộng thoải mái hơn có thể tăng 1 size giúp shop nhé ạ!';
+        reply += ` Size ${primary.size} là size lớn nhất bên shop rồi ạ (phù hợp tối đa 85kg).`;
       }
       return { matched: true, reply, chartName: chart.name };
     }

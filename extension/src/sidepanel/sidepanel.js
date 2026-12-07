@@ -334,6 +334,54 @@ $('scanNowBtn').addEventListener('click', () => {
   triggerScanOnActiveTab($('statusHint'), 'TikTok Shop Seller Center');
 });
 
+$('createStarredActiveBtn')?.addEventListener('click', async () => {
+  const statusEl = $('starredOrderStatus');
+  const tab = await getActiveTab();
+  if (!tab?.id) {
+    statusEl.textContent = '⚠️ Hãy mở tab TikTok Shop Seller Center trước.';
+    return;
+  }
+  statusEl.textContent = '⏳ Đang lấy chi tiết đơn & lên đơn...';
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'CREATE_ORDER_ACTIVE_STARRED' });
+    if (res?.ok && res.created) {
+      statusEl.textContent = `✅ Đã lên đơn: ${res.orderRow?.customerName || ''} · ${res.orderRow?.itemSpec || ''}`;
+    } else if (res?.ok && res.duplicate) {
+      statusEl.textContent = `ℹ️ Đơn của ${res.orderRow?.customerName || 'khách'} đã tồn tại (bỏ qua trùng).`;
+    } else {
+      statusEl.textContent = `⚠️ ${res?.reason || res?.error || 'Không thể lên đơn.'}`;
+    }
+  } catch {
+    statusEl.textContent = '⚠️ Hãy mở & F5 lại tab TikTok Shop Seller Center trước.';
+  }
+});
+
+$('batchCreateStarredBtn')?.addEventListener('click', async () => {
+  const statusEl = $('starredOrderStatus');
+  const btn = $('batchCreateStarredBtn');
+  const tab = await getActiveTab();
+  if (!tab?.id) {
+    statusEl.textContent = '⚠️ Hãy mở tab TikTok Shop Seller Center trước.';
+    return;
+  }
+  btn.disabled = true;
+  statusEl.textContent = '⏳ Đang quét các hội thoại gắn sao...';
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, { type: 'BATCH_CREATE_STARRED_ORDERS' });
+    if (res?.ok) {
+      const reasonNote =
+        Array.isArray(res.reasons) && res.reasons.length > 0 ? ` (${res.reasons.join(' | ')})` : '';
+      statusEl.textContent = `✅ Xong ${res.total} hội thoại: +${res.created} đơn mới · ${res.duplicate} trùng · ${res.skipped} bỏ qua${reasonNote}`;
+    } else {
+      statusEl.textContent = `⚠️ ${res?.error || 'Không quét được hội thoại gắn sao.'}`;
+    }
+  } catch {
+    statusEl.textContent = '⚠️ Hãy mở & F5 lại tab TikTok Shop Seller Center trước.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 $('scanNowMetaBtn')?.addEventListener('click', () => {
   triggerScanOnActiveTab($('metaScanStatusHint'), 'Meta Business Suite');
 });
@@ -604,6 +652,100 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes[STORAGE_KEYS.LOGS]) renderLogs();
   if (changes[STORAGE_KEYS.LEARNED_EXAMPLES]) renderLearnedCount();
   if (changes[STORAGE_KEYS.COPILOT_STATS]) renderCopilotStats();
+});
+
+// Test AI Playground
+let testAiHistory = [];
+
+function renderTestAiChat() {
+  const box = $('testAiChatBox');
+  if (!box) return;
+  if (testAiHistory.length === 0) {
+    box.innerHTML =
+      '<div class="empty-state">Nhập tin nhắn khách hàng bên dưới để kiểm tra AI trả lời theo Rules, Tài liệu &amp; Gemini.</div>';
+    return;
+  }
+  box.innerHTML = testAiHistory
+    .map((m) => {
+      const cls = m.sender === 'customer' ? 'user' : 'bot';
+      const imgCount = Array.isArray(m.images) && m.images.length > 0 ? ` · 📷 ${m.images.length} ảnh SP` : '';
+      const meta = m.meta ? `<div class="test-msg-meta">${escapeHtml(m.meta)}${escapeHtml(imgCount)}</div>` : '';
+      return `<div class="test-msg ${cls}">${escapeHtml(m.text)}${meta}</div>`;
+    })
+    .join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendTestAiMessage() {
+  const input = $('testAiInput');
+  const btn = $('testAiSendBtn');
+  const text = (input?.value || '').trim();
+  if (!text) return;
+
+  input.value = '';
+  btn.disabled = true;
+  testAiHistory.push({ sender: 'customer', text });
+  renderTestAiChat();
+
+  try {
+    const channel = $('testAiChannel')?.value || 'tiktok';
+    const orderContext = $('testAiOrderPreset')?.value || '';
+    const productContext = ($('testAiContextInput')?.value || '').trim();
+
+    const response = await chrome.runtime.sendMessage({
+      type: 'TEST_CHAT_PIPELINE',
+      payload: {
+        channel,
+        messages: testAiHistory.map((m) => ({ sender: m.sender, text: m.text })),
+        lastCustomerMessage: text,
+        orderContext,
+        productContext,
+      },
+    });
+
+    const res = response?.result;
+    if (!response?.ok || !res) {
+      testAiHistory.push({ sender: 'shop', text: `❌ Lỗi: ${response?.error || 'Không nhận được phản hồi'}`, meta: 'Error' });
+    } else if (res.action === 'reply') {
+      const src = res.logEntry?.source || res.ruleName || res.source || 'AI';
+      testAiHistory.push({
+        sender: 'shop',
+        text: res.replyText,
+        meta: `Nguồn: ${src}`,
+        images: res.imageUrlsToAttach || [],
+      });
+    } else if (res.action === 'handoff') {
+      testAiHistory.push({
+        sender: 'shop',
+        text: `⚠️ Chuyển nhân viên (Human Handoff)\nLý do: ${res.reason}`,
+        meta: 'Handoff',
+      });
+    } else {
+      testAiHistory.push({
+        sender: 'shop',
+        text: `⏭️ Bỏ qua (${res.detail || res.reason || 'skip'})`,
+        meta: 'Skip',
+      });
+    }
+  } catch (err) {
+    testAiHistory.push({ sender: 'shop', text: `❌ Lỗi: ${err?.message || err}`, meta: 'Error' });
+  } finally {
+    btn.disabled = false;
+    renderTestAiChat();
+    input?.focus();
+  }
+}
+
+$('testAiSendBtn')?.addEventListener('click', sendTestAiMessage);
+$('testAiInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendTestAiMessage();
+  }
+});
+$('testAiResetBtn')?.addEventListener('click', () => {
+  testAiHistory = [];
+  renderTestAiChat();
 });
 
 // Initial load

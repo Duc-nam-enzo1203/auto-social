@@ -202,6 +202,73 @@ export async function deleteOrder(id: number) {
   redirect(`/orders/external?date=${toDateInput(order.orderDate)}`);
 }
 
+function normalizeOrderIds(ids: number[]) {
+  return [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+}
+
+export async function bulkDeleteOrders(ids: number[]) {
+  const user = await requireUser();
+  const validIds = normalizeOrderIds(ids);
+  if (validIds.length === 0) return { error: "Chưa chọn đơn nào." };
+  const where = isAdmin(user) ? { id: { in: validIds } } : { id: { in: validIds }, ownerId: user.id };
+  const result = await db.order.deleteMany({ where });
+  revalidatePath("/orders", "layout");
+  return { deleted: result.count };
+}
+
+export type BulkOrderPatch = {
+  status?: string;
+  paymentMethod?: string;
+  channel?: string;
+  orderDate?: string;
+  ownerId?: number;
+  isExchange?: boolean;
+  exchangeFee?: number;
+};
+
+export async function bulkUpdateOrders(ids: number[], patch: BulkOrderPatch) {
+  const user = await requireUser();
+  const validIds = normalizeOrderIds(ids);
+  if (validIds.length === 0) return { error: "Chưa chọn đơn nào." };
+
+  const data: Record<string, unknown> = {};
+  if (patch.status && (ORDER_STATUSES as readonly string[]).includes(patch.status)) {
+    data.status = patch.status;
+  }
+  if (patch.paymentMethod && ["COD", "TRANSFER", "CASH"].includes(patch.paymentMethod)) {
+    data.paymentMethod = patch.paymentMethod;
+  }
+  if (typeof patch.channel === "string" && patch.channel.trim()) {
+    data.channel = patch.channel.trim();
+  }
+  if (typeof patch.orderDate === "string" && patch.orderDate.trim()) {
+    const parsedDate = parseDateInput(patch.orderDate.trim());
+    if (!parsedDate) return { error: "Ngày đơn không hợp lệ." };
+    data.orderDate = parsedDate;
+  }
+  if (isAdmin(user) && typeof patch.ownerId === "number" && Number.isInteger(patch.ownerId) && patch.ownerId > 0) {
+    const ownerExists = await db.user.findUnique({ where: { id: patch.ownerId }, select: { id: true } });
+    if (ownerExists) data.ownerId = patch.ownerId;
+  }
+  if (typeof patch.isExchange === "boolean") {
+    data.isExchange = patch.isExchange;
+    if (!patch.isExchange) {
+      data.exchangeFee = 0;
+    } else if (typeof patch.exchangeFee === "number" && Number.isFinite(patch.exchangeFee)) {
+      data.exchangeFee = Math.max(0, Math.round(patch.exchangeFee));
+    }
+  }
+
+  if (Object.keys(data).length === 0) {
+    return { error: "Chọn ít nhất một trường cần cập nhật." };
+  }
+
+  const where = isAdmin(user) ? { id: { in: validIds } } : { id: { in: validIds }, ownerId: user.id };
+  const result = await db.order.updateMany({ where, data });
+  revalidatePath("/orders", "layout");
+  return { updated: result.count };
+}
+
 export async function syncExternalDayToAppsScript(dateStr: string) {
   const user = await requireUser();
   const settings = await getSettings();

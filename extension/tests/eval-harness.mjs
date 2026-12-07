@@ -40,7 +40,25 @@ const EVAL_CASES = [
   {
     name: 'Tư vấn size Hoodie 1m76 78kg',
     input: { lastCustomerMessage: 'Mình 78kg mặc áo hoodie size gì', productContext: 'Áo Hoodie' },
-    check: (res) => res.action === 'reply' && res.source === 'size_chart' && /size XL/i.test(res.replyText),
+    check: (res) => res.action === 'reply' && res.source === 'size_chart' && /size XL/i.test(res.replyText) && !/tăng 1 size/i.test(res.replyText),
+  },
+  {
+    name: 'sns.snsnh: "Nam M82 mặc cộc không ạ" trên Set Bộ -> nhận diện Áo Sweater (KHÔNG Long Tee, KHÔNG tăng 1 size)',
+    input: {
+      lastCustomerMessage: 'Nam M82 mặc cộc không ạ',
+      productContext: '( Combo 2 Bộ ) Set Bộ Nam Nữ Dream Tears',
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      /Sweater/i.test(res.replyText) &&
+      !/Long Tee/i.test(res.replyText) &&
+      /XL/.test(res.replyText) &&
+      !/tăng 1 size|2XL/i.test(res.replyText),
+  },
+  {
+    name: 'Khách >85kg (1m78 90kg) -> từ chối khéo vì XL tối đa 85kg',
+    input: { lastCustomerMessage: 'Shop ơi 1m78 90kg mặc size nào vừa ạ' },
+    check: (res) => res.action === 'reply' && /85kg/.test(res.replyText) && /chật|chưa có size/i.test(res.replyText),
   },
   {
     name: 'KOC nhắn trước rồi gửi "Đây là kênh em ạ" -> nhận diện KOC từ lịch sử chat',
@@ -229,6 +247,31 @@ const EVAL_CASES = [
     check: (res) => res.action === 'reply' && !/tem mác/i.test(res.replyText) && !/chưa nhận được hàng/i.test(res.replyText),
   },
   {
+    name: 'ha.nguyen_1.1.0.2: Có 8 tin TikTok chatbot xen giữa + khách đã gửi ảnh & "size xl", sau đó gửi ảnh Order ID -> chốt đổi size thành công (KHÔNG xin ảnh lại)',
+    input: {
+      lastCustomerMessage: 'Mình có thể đổi size lớn hơn k bạn\nOrder id là đây đúng k shop',
+      hasTrailingMedia: true,
+      orderContext: 'Đơn #587270927055094958 | Trạng thái: Đã giao hàng',
+      messages: [
+        { sender: 'customer', text: 'Shop ơi mình muốn đổi size to hơn 1 xíu đc ko ạ' },
+        { sender: 'shop', text: 'Mình vui lòng gửi ảnh sản phẩm còn nguyên tem mác để shop hỗ trợ mình đổi size nha.' },
+        { sender: 'tiktok_bot', text: 'Cảm ơn bạn đã ghé thăm DREAM TEARS' },
+        { sender: 'tiktok_bot', text: 'Tôi đã nhận được hình ảnh.' },
+        { sender: 'customer', text: 'Mình muốn đổi sang mẫu to hơn chút bạn ạ', hasMedia: true },
+        { sender: 'tiktok_bot', text: 'Chúng tôi hiểu bạn muốn đổi...' },
+        { sender: 'tiktok_bot', text: 'Sau khi có đơn...' },
+        { sender: 'tiktok_bot', text: 'Tôi đã nhận được hình ảnh.' },
+        { sender: 'customer', text: 'Mình muốn đổi sang size xl ạ', hasMedia: true },
+        { sender: 'tiktok_bot', text: 'Chúng tôi hiểu bạn muốn đổi sang size XL ạ.' },
+        { sender: 'tiktok_bot', text: 'Sau khi có Order ID...' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'tiktok_bot', text: 'Tôi đã nhận được hình ảnh.' },
+        { sender: 'customer', text: 'Mình có thể đổi size lớn hơn k bạn\nOrder id là đây đúng k shop', hasMedia: true },
+      ],
+    },
+    check: (res) => res.action === 'reply' && /đổi size thành công/i.test(res.replyText) && !/xin ảnh|gửi ảnh|chụp cận/i.test(res.replyText),
+  },
+  {
     name: 'huykenny1102 (Ảnh 2): Đã chốt đổi size thành công, khách nhắn "Sz s ạ" -> KHÔNG báo chưa nhận được hàng',
     input: {
       lastCustomerMessage: 'Sz s ạ',
@@ -259,6 +302,23 @@ const EVAL_CASES = [
       res.action === 'reply' &&
       res.ruleName === 'Policy: Xác nhận đổi size' &&
       /không cần thao tác hoàn hàng/i.test(res.replyText),
+  },
+  {
+    name: 'Khách nhắn nhiều tin: "shop ơi tôi muốn đổi" + "sai m mà to như xl ấy mặc sao được" -> xin ảnh tem mác (KHÔNG hỏi đặt trên live)',
+    input: {
+      lastCustomerMessage: 'sai m mà to như xl ấy mặc sao được',
+      orderContext: 'Đơn #587417760817973246 | Trạng thái: Đã giao hàng',
+      messages: [
+        { sender: 'customer', text: 'tôi muốn đổi' },
+        { sender: 'customer', text: 'shop ơi tôi muốn đổi' },
+        { sender: 'customer', text: 'sai m mà to như xl ấy mặc sao được' },
+      ],
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      /15 ngày/i.test(res.replyText) &&
+      /nguyên tem mác/i.test(res.replyText) &&
+      !/live/i.test(res.replyText),
   },
   {
     name: 'Câu hỏi ngoài kịch bản: "Chất vải này giặt máy có bị ra màu không ạ?" -> đẩy sang AI',

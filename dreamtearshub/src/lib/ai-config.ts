@@ -140,7 +140,22 @@ export const DEFAULT_AI_RULES: AiRule[] = [
   {
     id: "rule-exchange-size",
     name: "Khách muốn đổi size (đã nhận hàng)",
-    keywords: ["đổi size", "đổi sz", "đổi kích cỡ", "mặc rộng", "mặc chật", "hơi chật", "hơi rộng", "hơi ngắn"],
+    channel: "all",
+    keywords: [
+      "đổi size",
+      "đổi sz",
+      "đổi sai",
+      "đổi kích cỡ",
+      "mặc rộng",
+      "mặc chật",
+      "hơi chật",
+      "hơi rộng",
+      "hơi ngắn",
+      "to quá",
+      "to như",
+      "rộng quá",
+      "chật quá",
+    ],
     matchType: "contains",
     response:
       "Sản phẩm được đổi/trả trong vòng 15 ngày tính từ ngày nhận hàng, sản phẩm cần còn nguyên tình trạng ban đầu, chưa qua sử dụng, chưa giặt tẩy và còn đầy đủ tem/tag (lưu ý đổi size theo nhu cầu có thu phí ship ạ). Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác nhé ạ!",
@@ -449,7 +464,7 @@ export async function buildSyncBundle() {
       try {
         const parsed = JSON.parse(p.imageUrls);
         if (Array.isArray(parsed)) images = parsed.filter((u) => typeof u === "string" && u);
-      } catch {}
+      } catch { }
     }
     if (images.length === 0 && p.imageUrl) images = [p.imageUrl];
     return {

@@ -57,7 +57,7 @@ export const DEFAULT_SHOP_FAQ = `=== CHÍNH SÁCH DREAM TEARS ===
 7. Đổi hàng mất tem mác / đã qua sử dụng / hư hỏng do khách: Không hỗ trợ đổi hàng.
 8. Thay đổi thông tin sau khi đặt (địa chỉ/SĐT): Không thể thay đổi khi đơn đã xác nhận/đang vận chuyển.
 9. Hàng lỗi hoặc shop gửi nhầm mẫu (khách muốn đổi về đúng hàng như trên mẫu): Hoàn toàn KHÔNG mất phí đổi (shop chịu phí). Xin khách ảnh/video sản phẩm thực tế để kiểm tra và hỗ trợ đổi miễn phí.
-10. Khách đặt trên Live / shop tư vấn size mặc bị rộng hoặc chật: Nếu chưa rõ có đặt trên live không thì hỏi "Bạn đặt trên live đúng không ạ?". Nếu khách xác nhận đặt trên live -> "Vậy không mất ship nha bạn!" (miễn phí ship đổi size).
+10. Khách phản hồi đúng câu "Shop tư vấn size mặc bị rộng/chật" -> hỏi "Bạn đặt trên live đúng không ạ?". CHỈ hỏi câu này khi khách nhắc đích danh "shop tư vấn" sai size; KHÔNG tự ý hỏi "đặt trên live" khi khách chỉ đang xin đổi size thông thường.
 
 === BẢNG SIZE DREAM TEARS ===
 - Áo T-Shirt (Regular): S (<1m7, 50-60kg) | M (>1m7, 61-68kg) | L (>1m73, 69-77kg) | XL (>1m75, 78-85kg).
@@ -66,7 +66,8 @@ export const DEFAULT_SHOP_FAQ = `=== CHÍNH SÁCH DREAM TEARS ===
 - Áo Hoodie: M (<1m72, <60kg) | L (<1m73, 61-71kg) | XL (>1m73, 72-85kg).
 - Quần Dài Cargo: S (<1m7, 50-59kg) | M (>1m7, 60-67kg) | L (>1m73, 68-77kg) | XL (>1m75, 78-85kg).
 - Quần Short Gió: S (<1m7, 50-59kg) | M (>1m7, 60-67kg) | L (>1m73, 68-77kg) | XL (>1m75, 78-85kg).
-- Quần Nỉ: M (>1m7, <60kg) | L (>1m73, 61-71kg) | XL (>1m75, 72-85kg).`;
+- Quần Nỉ: M (>1m7, <60kg) | L (>1m73, 61-71kg) | XL (>1m75, 72-85kg).
+LƯU Ý QUAN TRỌNG VỀ SIZE: Size lớn nhất của tất cả mẫu là XL (tối đa 85kg), KHÔNG có size 2XL/XXL. Tuyệt đối KHÔNG khuyên "tăng 1 size" khi đang tư vấn XL. Nếu khách nặng >85kg, phải từ chối khéo vì shop chưa có size phù hợp (mặc XL sẽ chật).`;
 
 export const DEFAULT_SETTINGS = {
   enabled: false,

@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Plus, Sparkles } from "lucide-react";
 import { db } from "@/lib/db";
 import { isAdmin, ownerScope, requireUser } from "@/lib/auth";
 import { addDays, formatNumber, formatVnd, parseDateInput, startOfDay, toDateInput, weekdayName } from "@/lib/format";
-import { countsAsRevenue, isActiveOrder, orderStatus, paymentMethods } from "@/lib/labels";
+import { countsAsRevenue, isActiveOrder } from "@/lib/labels";
 import { intParam, param } from "@/lib/queries";
-import { ButtonLink, EmptyState, OrderKindBadge, PageHeader, Table, Td, Th, buttonClass } from "@/components/ui";
-import { InlineStatus } from "@/components/client/inline-status";
-import { CopyText } from "@/components/client/copy-text";
+import { ButtonLink, EmptyState, PageHeader, buttonClass } from "@/components/ui";
 import { FilterForm, FilterSelect } from "@/components/client/filter-form";
 import { getSettings } from "@/lib/settings";
-import { setOrderStatus } from "../actions";
 import { SyncSheetButton } from "./sync-sheet-button";
+import { ExternalOrdersTable } from "./external-orders-table";
 
 export const metadata: Metadata = { title: "Đơn ngoài" };
 
@@ -145,58 +143,28 @@ export default async function ExternalOrdersPage({ searchParams }: PageProps<"/o
           action={<ButtonLink href={`/orders/external/new?date=${dayKey}`}><Plus /> Lên đơn ngày {day.getDate()}/{day.getMonth() + 1}</ButtonLink>}
         />
       ) : (
-        <Table>
-          <thead>
-            <tr>
-              <Th>Khách hàng</Th>
-              <Th>Địa chỉ</Th>
-              <Th>Sản phẩm</Th>
-              <Th>Ghi chú</Th>
-              <Th align="right">Tổng tiền</Th>
-              <Th>Trạng thái</Th>
-              {isAdmin(user) ? <Th>Phụ trách</Th> : null}
-              <Th><span className="sr-only">Sửa</span></Th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map((o) => (
-              <tr key={o.id} className="align-top">
-                <Td className="min-w-[160px]">
-                  {o.customerId ? (
-                    <Link href={`/customers/${o.customerId}`} className="font-semibold hover:underline">{o.customerName}</Link>
-                  ) : (
-                    <span className="font-semibold">{o.customerName}</span>
-                  )}
-                  <span className="block text-xs text-muted">{o.phone ? <CopyText value={o.phone} label="Sao chép SĐT" /> : "—"}</span>
-                  <OrderKindBadge order={o} className="mt-1" />
-                </Td>
-                <Td className="max-w-[240px] min-w-[160px] text-[13px]">
-                  {o.address ? <span className="line-clamp-3">{o.address}</span> : <span className="text-faint">—</span>}
-                </Td>
-                <Td className="max-w-[240px]">
-                  <span className="line-clamp-3">
-                    {o.items.map((i) => `${i.productName} ×${i.quantity}`).join(", ")}
-                  </span>
-                  {o.koc ? <span className="mt-0.5 block text-xs text-muted">KOC: {o.koc.nickname}</span> : null}
-                </Td>
-                <Td className="max-w-[220px] min-w-[140px] text-[13px]">
-                  {o.note ? <span className="line-clamp-3 whitespace-pre-line">{o.note}</span> : <span className="text-faint">—</span>}
-                </Td>
-                <Td align="right" className="whitespace-nowrap">
-                  <span className="font-semibold">{formatVnd(o.total)}</span>
-                  <span className="block text-xs text-muted">{paymentMethods[o.paymentMethod] ?? o.paymentMethod}</span>
-                </Td>
-                <Td><InlineStatus value={o.status} map={orderStatus} action={setOrderStatus.bind(null, o.id)} /></Td>
-                {isAdmin(user) ? <Td className="whitespace-nowrap text-muted">{o.owner.name}</Td> : null}
-                <Td align="right">
-                  <Link href={`/orders/${o.id}`} className={buttonClass("ghost", "sm", "size-9 px-0")} aria-label={`Sửa đơn của ${o.customerName}`}>
-                    <Pencil />
-                  </Link>
-                </Td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <ExternalOrdersTable
+          orders={orders.map((o) => ({
+            id: o.id,
+            customerId: o.customerId,
+            customerName: o.customerName,
+            phone: o.phone,
+            address: o.address,
+            note: o.note,
+            total: o.total,
+            paymentMethod: o.paymentMethod,
+            status: o.status,
+            isExchange: o.isExchange,
+            exchangeFee: o.exchangeFee,
+            isKoc: o.isKoc,
+            items: o.items.map((i) => ({ id: i.id, productName: i.productName, quantity: i.quantity })),
+            koc: o.koc,
+            owner: o.owner,
+          }))}
+          isAdmin={isAdmin(user)}
+          owners={owners}
+          dayKey={dayKey}
+        />
       )}
     </>
   );

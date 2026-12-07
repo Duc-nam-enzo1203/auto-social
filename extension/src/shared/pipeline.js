@@ -70,13 +70,15 @@ export function evaluateExchangeFollowup(
     };
   }
 
-  // Inspect up to the most recent 10 messages before the current customer turn
-  const startIdx = Math.max(0, messages.length - 11);
+  // Inspect up to the most recent 15 non-bot messages before the current customer turn
   let lastAskPhotoIdx = -1;
   let askedWhichSize = false;
+  let seenRealMsgs = 0;
 
-  for (let i = messages.length - 2; i >= startIdx; i--) {
+  for (let i = messages.length - 2; i >= 0 && seenRealMsgs < 15; i--) {
     const m = messages[i];
+    if (m.sender === 'tiktok_bot') continue;
+    seenRealMsgs++;
     if (m.sender !== 'shop') continue;
     const t = (m.text || '').toLowerCase();
     if (t.includes('đổi size thành công') || t.includes('ghi nhận thông tin đơn đổi')) {
@@ -92,6 +94,21 @@ export function evaluateExchangeFollowup(
 
   if (lastAskPhotoIdx === -1 && !askedWhichSize) return null;
 
+  // Check if customer already stated a target size in an earlier message after the shop asked for photo
+  let priorTargetSize = '';
+  if (!mentionsTargetSize && lastAskPhotoIdx >= 0) {
+    for (let i = messages.length - 2; i > lastAskPhotoIdx; i--) {
+      const m = messages[i];
+      if (m?.sender !== 'customer') continue;
+      const pm = (m.text || '').toLowerCase().match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
+      if (pm) {
+        priorTargetSize = pm[1].toUpperCase();
+        break;
+      }
+    }
+  }
+  const hasAnyTargetSize = mentionsTargetSize || Boolean(priorTargetSize);
+
   const isShortAck = /^(đây|đây ạ|đây shop|gửi shop|em gửi|mình gửi|ảnh đây|ok|dạ|vâng)\b/i.test(normMsg);
   const isShortPhotoMessage = hasMediaOnly || (hasTrailingMedia && normMsg.length <= 35);
 
@@ -99,9 +116,10 @@ export function evaluateExchangeFollowup(
     lastAskPhotoIdx >= 0 &&
     messages.slice(lastAskPhotoIdx + 1).some((m) => m?.sender === 'customer' && Boolean(m.hasMedia));
 
-  if ((askedWhichSize || (lastAskPhotoIdx >= 0 && (historyState.alreadyReceivedTagPhoto || isShortPhotoMessage))) && mentionsTargetSize) {
+  if ((askedWhichSize || (lastAskPhotoIdx >= 0 && (historyState.alreadyReceivedTagPhoto || isShortPhotoMessage))) && hasAnyTargetSize) {
     return {
       source: 'Policy: Xác nhận đổi size',
+      resolvedSize: sizeMatch ? sizeMatch[1].toUpperCase() : priorTargetSize,
       replyText:
         'Dạ, shop đã hỗ trợ đổi size thành công cho mình rồi ạ, hiện tại bộ phận xử lý đổi trả của shop đang hơi quá tải do lượng đơn tăng cao nên thời gian kiểm tra và xử lý có thể chậm hơn bình thường một chút ạ. Mong bạn thông cảm và chờ shop thêm nhé. Mình vui lòng đợi đơn hàng mới ship giao và đổi trả nhận sản phẩm size mới lại và không cần thao tác hoàn hàng, lưu ý chính sách đổi trả bên shop không nhận hỗ trợ phí vận chuyển nha ạ.',
     };
@@ -252,6 +270,43 @@ export function selectProductImagesForReply({
   return prodImgs.slice(0, 3);
 }
 
+export function extractExchangeFromConversation(conv = {}) {
+  const orderDetails = extractOrderDetails(conv.orderContext || '');
+  const messages = Array.isArray(conv.messages) ? conv.messages : [];
+  let targetSize = '';
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const txt = String(messages[i]?.text || '');
+    const m = txt.match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(2xl|xxl|xl|s|m|l)(?![\p{L}\p{N}])/iu);
+    if (m) {
+      targetSize = m[1].toUpperCase();
+      break;
+    }
+  }
+
+  const isShopFault = messages.some(
+    (m) =>
+      m?.sender === 'customer' &&
+      /(bị rách|hàng lỗi|lỗi sản phẩm|gửi nhầm|nhầm mẫu|sai mẫu|sai màu|không đúng màu|không đúng mẫu)/i.test(
+        m.text || ''
+      )
+  );
+
+  return {
+    channel: 'TikTok',
+    orderType: 'Đơn đổi',
+    exchangeType: isShopFault ? 'shop_fault' : 'normal',
+    targetSize,
+    customerId: conv.customerId || conv.conversationId || '',
+    customerName: conv.customerName || 'Khách hàng',
+    phone: conv.phone || '',
+    address: conv.address || '',
+    platformOrderId: orderDetails.orderId || '',
+    itemSpec: [orderDetails.itemSpec, targetSize ? `Đổi sang size ${targetSize}` : ''].filter(Boolean).join(' | '),
+    note: conv.lastCustomerMessage || 'Lên đơn từ hội thoại đã gắn sao',
+  };
+}
+
 export async function runConversationPipeline({
   payload,
   settings,
@@ -280,6 +335,14 @@ export async function runConversationPipeline({
     productContext = '',
     orderContext = '',
   } = payload || {};
+
+  const trailingCustomerMsgs = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.sender !== 'customer') break;
+    if (messages[i]?.text) trailingCustomerMsgs.unshift(messages[i].text);
+  }
+  const matchInputText =
+    trailingCustomerMsgs.length > 1 ? trailingCustomerMsgs.join(' ') : lastCustomerMessage;
 
   const orderDetails = extractOrderDetails(orderContext);
   const effectiveCustomerId = customerId || conversationId || '';
@@ -352,8 +415,11 @@ export async function runConversationPipeline({
     const alreadyConfirmedTagEarlier = messages
       .slice(0, -1)
       .some((m) => m?.sender === 'shop' && /đã nhận được ảnh/i.test(m.text || ''));
+    const isOrderScreenshotTurn = /\b(order\s*id|mã\s*đơn|đơn\s*hàng)\b/i.test(lastCustomerMessage || '');
+
     const shouldVerifyTag =
       !alreadyConfirmedTagEarlier &&
+      !isOrderScreenshotTurn &&
       (exchangeFollowup.source === 'Policy: Hỏi size cần đổi' ||
         exchangeFollowup.source === 'Policy: Xác nhận đổi size') &&
       Array.isArray(imageUrls) &&
@@ -403,7 +469,7 @@ export async function runConversationPipeline({
 
     if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && typeof syncOrderToSheet === 'function') {
       const sizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
-      const targetSize = sizeMatch ? sizeMatch[1].toUpperCase() : '';
+      const targetSize = exchangeFollowup.resolvedSize || (sizeMatch ? sizeMatch[1].toUpperCase() : '');
       const isShopFault = messages.some(
         (m) =>
           m?.sender === 'customer' &&
@@ -581,7 +647,7 @@ export async function runConversationPipeline({
   }
 
   // 2. Rules Engine (+ multi-turn KOC context & negation guard for cancel/refund & never repeat tag-photo request)
-  let ruleResult = matchRule(lastCustomerMessage, rules, channel);
+  let ruleResult = matchRule(matchInputText, rules, channel);
   if (
     ruleResult.matched &&
     (ruleResult.rule.id === 'rule-exchange-size' || ruleResult.rule.id === 'rule-change-before-receive') &&
@@ -637,6 +703,46 @@ export async function runConversationPipeline({
         },
       },
       lastCustomerMessage,
+      channel
+    );
+  }
+
+  // 2.1 Deterministic size-exchange fallback (runs only when Rules Engine didn't match, e.g. multi-bubble turns & misspellings like "sai m mà to như xl")
+  if (
+    channel === 'tiktok' &&
+    !historyState.alreadyAskedForTagPhoto &&
+    !historyState.alreadyReceivedTagPhoto &&
+    !historyState.alreadyConfirmedExchange &&
+    !isDeliveryQuery(matchInputText) &&
+    !/(khiếu nại|1 sao|bị rách|hàng lỗi|gửi nhầm|nhầm mẫu|sai mẫu|mất tem|hủy đơn|hoàn hàng|hoàn tiền)/i.test(
+      matchInputText
+    ) &&
+    (/(đổi\s*(?:size|sz|sai|kích\s*cỡ)|mặc\s*(?:rộng|chật)|hơi\s*(?:rộng|chật|ngắn)|(?:to|rộng|chật|bé|nhỏ)\s*(?:quá|như))/i.test(
+      matchInputText
+    ) ||
+      (/(muốn đổi|cần đổi|đổi giúp|đổi lại)/i.test(matchInputText) &&
+        /(size|sz|sai|xl|xxl|to|nhỏ|rộng|chật|ngắn|dài)/i.test(matchInputText)))
+  ) {
+    const replyText =
+      'Sản phẩm được đổi/trả trong vòng 15 ngày tính từ ngày nhận hàng, sản phẩm cần còn nguyên tình trạng ban đầu, chưa qua sử dụng, chưa giặt tẩy, chưa chỉnh sửa và còn đầy đủ tem/tag/phụ kiện nếu có (lưu ý đổi size theo nhu cầu có thu phí ship ạ). Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác ạ.';
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'rule',
+        ruleName: 'Khách muốn đổi size (đã nhận hàng)',
+        replyText,
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: 'Rule: Khách muốn đổi size (đã nhận hàng)',
+          conversationId,
+          customerName,
+          customerMessage: matchInputText,
+          replyText,
+        },
+      },
+      matchInputText,
       channel
     );
   }

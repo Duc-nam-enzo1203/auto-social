@@ -273,10 +273,21 @@ export function buildConversationPrompt({
   }
 
   sections.push('', '=== LỊCH SỬ HỘI THOẠI GẦN ĐÂY ===');
-  const recent = messages.slice(-20);
+  const hasCustomerMedia = messages.some((m) => m?.sender === 'customer' && Boolean(m.hasMedia));
+  if (hasCustomerMedia) {
+    sections.push('[Lưu ý trạng thái: Khách ĐÃ gửi hình ảnh trong hội thoại này, KHÔNG yêu cầu khách gửi lại ảnh sản phẩm/tem mác.]');
+  }
+  const realMessages = messages.filter((m) => m?.sender !== 'tiktok_bot');
+  const recent = realMessages.slice(-35);
   for (const msg of recent) {
     const roleLabel = msg.sender === 'shop' ? 'Shop' : 'Khách';
-    sections.push(`${roleLabel}: ${maskSensitivePii(msg.text || '[Đính kèm ảnh/media]')}`);
+    const rawText = msg.text ? maskSensitivePii(msg.text) : '';
+    const line = msg.hasMedia
+      ? rawText
+        ? `[Đã gửi ảnh/media] ${rawText}`
+        : '[Đính kèm ảnh/media]'
+      : rawText || '[Đính kèm ảnh/media]';
+    sections.push(`${roleLabel}: ${line}`);
   }
 
   sections.push(

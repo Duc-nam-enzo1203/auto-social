@@ -386,7 +386,9 @@
     if (!productContext) {
       const chatProductCards = Array.from(
         document.querySelectorAll('[data-testid*="product" i], [class*="product-card"]')
-      ).slice(-2);
+      )
+        .slice(-2)
+        .reverse();
       productContext = chatProductCards
         .map((el) => el.innerText.replace(/\s+/g, ' ').trim())
         .filter(Boolean)
@@ -444,9 +446,11 @@
     const customerId = customerIdMatch ? customerIdMatch[1] : conversationId;
 
     // Extract phone, address, and product variants (size/color) from visible order/buyer panel
+    // Strip long order/tracking IDs first so digits inside "#5874177603772809230" are never misread as a phone number
     const orderPanelRaw = orderListContainer ? (orderListContainer.innerText || '') : '';
     const rightSidebarRaw = `${productContext || ''}\n${orderPanelRaw}`;
-    const phoneMatch = rightSidebarRaw.match(/(?:\+?84|0)(?:[\s.\-_]*\d){8,10}/);
+    const rightSidebarCleaned = rightSidebarRaw.replace(/#?\d{12,}/g, ' ');
+    const phoneMatch = rightSidebarCleaned.match(/(?<!\d)(?:\(\+?84\)|\+?84|0)(?:[\s.\-_]*\d){8,9}(?!\d)/);
     const phone = phoneMatch ? phoneMatch[0].replace(/[\s.\-_]/g, '') : '';
 
     const addrLine = orderPanelRaw
@@ -684,6 +688,59 @@
     return false;
   }
 
+  function isActiveConversationStarred() {
+    let starBtn = queryFirst(activeSelectors.starButton, document);
+    if (!starBtn) {
+      const topbar = document.querySelector('[role="topbar"]');
+      if (topbar) {
+        const candidates = Array.from(topbar.querySelectorAll('button, [role="button"]')).filter((b) =>
+          Boolean(b.querySelector('svg'))
+        );
+        for (const btn of candidates) {
+          const hint = `${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''} ${btn.innerHTML}`.toLowerCase();
+          if (hint.includes('star') || hint.includes('sao') || hint.includes('polygon')) {
+            starBtn = btn;
+            break;
+          }
+        }
+        if (!starBtn && candidates.length >= 4) starBtn = candidates[candidates.length - 2];
+      }
+    }
+    return isStarElementAlreadyActive(starBtn);
+  }
+
+  function getStarredConversations() {
+    const items = queryAll(activeSelectors.conversationItem, document);
+    const isStarredFilterTab = Array.from(
+      document.querySelectorAll('[role="tab"][aria-selected="true"], [class*="selected"], [aria-current="true"]')
+    ).some((el) => /(đã gắn sao|gắn sao|starred)/i.test(el.textContent || ''));
+
+    const starred = [];
+    const seenIds = new Set();
+
+    for (const item of items) {
+      let hasStar = isStarredFilterTab;
+      if (!hasStar) {
+        const svgs = item.querySelectorAll('svg, button, [role="button"]');
+        for (const s of svgs) {
+          if (isStarElementAlreadyActive(s)) {
+            hasStar = true;
+            break;
+          }
+        }
+      }
+      if (!hasStar) continue;
+
+      const nameEl = queryFirst(activeSelectors.conversationCustomerName, item);
+      const customerName = (nameEl?.textContent || 'Khách hàng').trim();
+      const conversationId = buildConversationId(customerName, item);
+      if (seenIds.has(conversationId)) continue;
+      seenIds.add(conversationId);
+      starred.push({ element: item, conversationId, customerName });
+    }
+    return starred;
+  }
+
   /**
    * Clicks the Star icon in the chat header to mark important conversations (e.g. size exchange).
    */
@@ -819,6 +876,8 @@
     attachImages,
     clickSendButton,
     starActiveConversation,
+    isActiveConversationStarred,
+    getStarredConversations,
     diagnoseSelectors,
   };
 })();

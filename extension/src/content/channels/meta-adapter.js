@@ -126,30 +126,65 @@
     const messages = [];
     const parentRect = container.getBoundingClientRect();
 
-    for (const row of rows) {
-      const textEl = row.querySelector('div[dir="auto"]') || row;
-      const text = (textEl.innerText || '').replace(/\s+/g, ' ').trim();
-      const img = row.querySelector('img[src^="http"]');
-      const mediaUrl = img ? img.src : '';
-      if (!text && !mediaUrl) continue;
+    if (rows.length > 0) {
+      for (const row of rows) {
+        const textEl = row.querySelector('div[dir="auto"]') || row;
+        const text = (textEl.innerText || '').replace(/\s+/g, ' ').trim();
+        const img = Array.from(row.querySelectorAll('img[src^="http"]')).find(
+          (i) => (i.naturalWidth || i.width || 0) >= 48 && (i.naturalHeight || i.height || 0) >= 48
+        );
+        const mediaUrl = img ? img.src : '';
+        if (!text && !mediaUrl) continue;
 
-      // In Meta Business Suite:
-      // - Shop messages use right-aligned flex classes (.x13a6bvl / .x15zctf7) and sit on the right half.
-      //   (Note: shop messages can still have a small "seen" avatar <img> underneath, so do NOT use <img> presence to mark as customer!)
-      // - Customer messages use left-aligned flex (.x1nhvcw1) and sit on the left.
-      const wrapper = row.closest('.x1fqp7bg') || row.parentElement;
-      const hasRightFlex = Boolean(wrapper && wrapper.querySelector('.x13a6bvl, .x15zctf7'));
-      const hasLeftFlex = Boolean(wrapper && wrapper.querySelector('.x1nhvcw1'));
-      const rect = row.getBoundingClientRect();
-      const isRightAligned = parentRect.width > 0 && rect.left - parentRect.left > parentRect.width * 0.35;
-      const isShop = hasRightFlex || (!hasLeftFlex && isRightAligned);
+        // In Meta Business Suite:
+        // - Shop messages use right-aligned flex classes (.x13a6bvl / .x15zctf7) and sit on the right half.
+        //   (Note: shop messages can still have a small "seen" avatar <img> underneath, so do NOT use <img> presence to mark as customer!)
+        // - Customer messages use left-aligned flex (.x1nhvcw1) and sit on the left.
+        const wrapper = row.closest('.x1fqp7bg') || row.parentElement;
+        const hasRightFlex = Boolean(wrapper && wrapper.querySelector('.x13a6bvl, .x15zctf7'));
+        const hasLeftFlex = Boolean(wrapper && wrapper.querySelector('.x1nhvcw1'));
+        const rect = row.getBoundingClientRect();
+        const isRightAligned = parentRect.width > 0 && rect.left - parentRect.left > parentRect.width * 0.35;
+        const isShop = hasRightFlex || (!hasLeftFlex && isRightAligned);
 
-      messages.push({
-        sender: isShop ? 'shop' : 'customer',
-        text,
-        hasMedia: Boolean(mediaUrl),
-        mediaUrl,
+        messages.push({
+          sender: isShop ? 'shop' : 'customer',
+          text,
+          hasMedia: Boolean(mediaUrl),
+          mediaUrl,
+        });
+      }
+    } else {
+      // Fallback for Meta BizInbox DOM without [data-message-id] or [role="row"]:
+      // extract leaf div[dir="auto"] message bubbles inside the message region.
+      const dirNodes = Array.from(container.querySelectorAll('div[dir="auto"]')).filter((el) => {
+        if (el.querySelector('div[dir="auto"]')) return false;
+        if (el.closest('[role="tooltip"], [role="banner"]')) return false;
+        const t = (el.innerText || '').replace(/\s+/g, ' ').trim();
+        if (!t) return false;
+        if (/^\d{1,2}:\d{2}$/.test(t)) return false;
+        if (/^(?:đã xem|seen|đã gửi|đã nhận|đang nhập)/i.test(t) || /đã xem lúc/i.test(t)) return false;
+        if (/^(?:hôm nay|hôm qua|thứ\s+\w+|cn)\s*\d{0,2}:?\d{0,2}$/i.test(t)) return false;
+        if (/bạn có muốn được chỉ định|chỉ định cho tôi/i.test(t)) return false;
+        return true;
       });
+
+      for (const el of dirNodes) {
+        const text = (el.innerText || '').replace(/\s+/g, ' ').trim();
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+        const hasRightFlex = Boolean(el.closest('.x13a6bvl, .x15zctf7'));
+        const hasLeftFlex = Boolean(el.closest('.x1nhvcw1'));
+        const isRightAligned = parentRect.width > 0 && rect.left - parentRect.left > parentRect.width * 0.35;
+        const isShop = hasRightFlex || (!hasLeftFlex && isRightAligned);
+
+        messages.push({
+          sender: isShop ? 'shop' : 'customer',
+          text,
+          hasMedia: false,
+          mediaUrl: '',
+        });
+      }
     }
     return messages.slice(-30);
   }

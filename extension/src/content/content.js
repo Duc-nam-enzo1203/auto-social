@@ -417,6 +417,76 @@
             scanCycle(true).then(() => sendResponse({ ok: true }));
             return true;
           }
+          if (msg?.type === 'CREATE_ORDER_ACTIVE_STARRED') {
+            (async () => {
+              const conv = domAdapter.getActiveConversation();
+              if (!conv) {
+                sendResponse({ ok: false, error: 'Không tìm thấy hội thoại đang mở.' });
+                return;
+              }
+              const res = await chrome.runtime.sendMessage({ type: 'CREATE_ORDER_FROM_STARRED', payload: conv });
+              if (res?.ok && res.created) {
+                showToast(`✅ Đã lên đơn đổi cho ${res.orderRow?.customerName || conv.customerName}`);
+              } else if (res?.ok && res.duplicate) {
+                showToast(`ℹ️ Đơn của ${conv.customerName} đã tồn tại (bỏ qua trùng).`);
+              } else if (res?.skipped) {
+                showToast(`⚠️ Bỏ qua ${conv.customerName}: ${res.reason}`);
+              }
+              sendResponse(res);
+            })().catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+            return true;
+          }
+          if (msg?.type === 'BATCH_CREATE_STARRED_ORDERS') {
+            (async () => {
+              if (typeof domAdapter.getStarredConversations !== 'function') {
+                sendResponse({ ok: false, error: 'Chỉ hỗ trợ trên TikTok Shop.' });
+                return;
+              }
+              const starred = domAdapter.getStarredConversations();
+              if (starred.length === 0) {
+                sendResponse({
+                  ok: false,
+                  error: 'Không thấy hội thoại nào gắn sao trong danh sách (hãy lọc tab "Đã gắn sao" trên TikTok).',
+                });
+                return;
+              }
+              let created = 0;
+              let duplicate = 0;
+              let skipped = 0;
+              const reasons = [];
+              const limit = Math.min(starred.length, 30);
+              for (let i = 0; i < limit; i++) {
+                const item = starred[i];
+                const prevSnap = domAdapter.getConversationSnapshot();
+                item.element.click();
+                await domAdapter.waitForConversationSwitch(prevSnap, 4000);
+                // Wait up to 1.8s for right-hand order panel to finish loading
+                let conv = domAdapter.getActiveConversation();
+                for (let w = 0; w < 6; w++) {
+                  if (conv?.orderContext) break;
+                  await sleep(300);
+                  conv = domAdapter.getActiveConversation();
+                }
+                if (!conv) {
+                  skipped++;
+                  if (reasons.length < 3) reasons.push(`${item.customerName}: Không đọc được hội thoại`);
+                  continue;
+                }
+                const res = await chrome.runtime.sendMessage({ type: 'CREATE_ORDER_FROM_STARRED', payload: conv });
+                if (res?.ok && res.created) created++;
+                else if (res?.ok && res.duplicate) duplicate++;
+                else {
+                  skipped++;
+                  const r = res?.reason || res?.error || 'Lỗi không xác định';
+                  if (reasons.length < 3) reasons.push(`${conv.customerName}: ${r}`);
+                }
+                await sleep(300);
+              }
+              showToast(`⭐ Đã xử lý ${limit} hội thoại gắn sao: +${created} mới, ${duplicate} trùng, ${skipped} bỏ qua.`);
+              sendResponse({ ok: true, total: limit, created, duplicate, skipped, reasons });
+            })().catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+            return true;
+          }
         } catch (err) {
           if (isContextInvalidatedError(err)) handleInvalidatedContext();
         }

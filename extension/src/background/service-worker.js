@@ -14,7 +14,7 @@ import {
   getSyncedProducts,
 } from '../shared/storage.js';
 import { computeMessageHash } from '../shared/rules-engine.js';
-import { runConversationPipeline } from '../shared/pipeline.js';
+import { extractExchangeFromConversation, runConversationPipeline } from '../shared/pipeline.js';
 import { extractStylePairs, mergeLearnedExamples } from '../shared/style-learner.js';
 import { generateGeminiReply, testGeminiConnection, verifyTagPhotoWithGemini } from '../shared/gemini-client.js';
 import { appendOrderToSheet } from '../shared/sheet-client.js';
@@ -144,18 +144,23 @@ async function handleProcessConversation(payload) {
             let finalItemSpec = enrichedRow.itemSpec;
             if (detail.itemSpec) {
               if (enrichedRow.targetSize) {
-                const replaced = detail.itemSpec.replace(
-                  /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i,
-                  enrichedRow.targetSize.toUpperCase()
-                );
-                finalItemSpec = replaced !== detail.itemSpec ? replaced : `${detail.itemSpec} (${enrichedRow.targetSize.toUpperCase()})`;
+                const targetSz = enrichedRow.targetSize.toUpperCase();
+                const sizeTailRe = /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i;
+                const tailMatch = detail.itemSpec.match(sizeTailRe);
+                if (tailMatch) {
+                  finalItemSpec = detail.itemSpec.replace(sizeTailRe, targetSz);
+                } else {
+                  finalItemSpec = `${detail.itemSpec} - ${targetSz}`;
+                }
               } else {
                 finalItemSpec = detail.itemSpec;
               }
             }
+            const cleanDetailName =
+              detail.customerName && !/\*{3,}/.test(detail.customerName) ? detail.customerName : '';
             enrichedRow = {
               ...enrichedRow,
-              customerName: detail.customerName || enrichedRow.customerName,
+              customerName: cleanDetailName || enrichedRow.customerName,
               phone: detail.phone || enrichedRow.phone,
               address: detail.address || enrichedRow.address,
               itemSpec: finalItemSpec,
@@ -357,6 +362,103 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             await saveLearnedExamples(merged);
           }
           sendResponse({ ok: true });
+          break;
+        }
+        case 'CREATE_ORDER_FROM_STARRED': {
+          const conv = message.payload || {};
+          const settings = await getSettings();
+          if (!settings.backendUrl && !settings.googleSheetUrl) {
+            sendResponse({ ok: false, error: 'Chưa cấu hình Backend URL hoặc Google Apps Script URL trong Settings.' });
+            break;
+          }
+          let orderRow = extractExchangeFromConversation(conv);
+          if (orderRow.platformOrderId && (!orderRow.phone || !orderRow.address)) {
+            const detail = await fetchTikTokOrderDetail(orderRow.platformOrderId).catch(() => null);
+            if (detail) {
+              let finalItemSpec = orderRow.itemSpec;
+              if (detail.itemSpec) {
+                if (orderRow.targetSize) {
+                  const targetSz = orderRow.targetSize.toUpperCase();
+                  const sizeTailRe = /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i;
+                  const tailMatch = detail.itemSpec.match(sizeTailRe);
+                  if (tailMatch) {
+                    finalItemSpec = detail.itemSpec.replace(sizeTailRe, targetSz);
+                  } else {
+                    finalItemSpec = `${detail.itemSpec} - ${targetSz}`;
+                  }
+                } else {
+                  finalItemSpec = detail.itemSpec;
+                }
+              }
+              const cleanDetailName =
+                detail.customerName && !/\*{3,}/.test(detail.customerName) ? detail.customerName : '';
+              orderRow = {
+                ...orderRow,
+                customerName: cleanDetailName || orderRow.customerName,
+                phone: detail.phone || orderRow.phone,
+                address: detail.address || orderRow.address,
+                itemSpec: finalItemSpec,
+              };
+            }
+          }
+
+          if (!orderRow.platformOrderId && !orderRow.phone && !orderRow.address) {
+            sendResponse({ ok: false, skipped: true, reason: 'Thiếu mã đơn hàng / SĐT / địa chỉ.' });
+            break;
+          }
+
+          const res = settings.backendUrl
+            ? await syncOrderToBackend(settings.backendUrl, settings.backendApiKey, orderRow)
+            : await appendOrderToSheet(settings.googleSheetUrl, orderRow);
+          sendResponse({ ...res, orderRow });
+          break;
+        }
+        case 'TEST_CHAT_PIPELINE': {
+          const p = message.payload || {};
+          const settings = await getSettings();
+          const channel = p.channel === 'meta' ? 'meta' : 'tiktok';
+          const channelExtraPrompt = channel === 'meta' ? settings.metaPrompt : settings.tiktokPrompt;
+          const effectiveSettings = channelExtraPrompt
+            ? {
+                ...settings,
+                shopPrompt: [settings.shopPrompt, channelExtraPrompt].filter(Boolean).join('\n\n'),
+              }
+            : settings;
+
+          const [rules, kbChunks, learnedExamples, syncedProducts] = await Promise.all([
+            getRules(),
+            getAllKbChunks(),
+            settings.learnUserStyle !== false ? getLearnedExamples() : Promise.resolve([]),
+            getSyncedProducts(),
+          ]);
+
+          let productContext = String(p.productContext || '').trim();
+          if (settings.productContext) {
+            productContext = [productContext, settings.productContext].filter(Boolean).join('\n\n');
+          }
+
+          const res = await runConversationPipeline({
+            payload: {
+              channel,
+              conversationId: `test_${channel}`,
+              customerName: 'Khách Test',
+              messages: Array.isArray(p.messages) ? p.messages : [],
+              lastCustomerMessage: String(p.lastCustomerMessage || ''),
+              productContext,
+              orderContext: String(p.orderContext || ''),
+            },
+            settings: effectiveSettings,
+            rules,
+            kbChunks,
+            learnedExamples,
+            syncedProducts,
+            messageHash: `test_${Date.now()}`,
+            generateAiReply: generateGeminiReply,
+            verifyTagPhoto: verifyTagPhotoWithGemini,
+            lookupJtOrder: null,
+            syncOrderToSheet: null, // Dry-run: never create real orders when testing AI
+          });
+          sendResponse({ ok: true, result: res });
           break;
         }
         default:
