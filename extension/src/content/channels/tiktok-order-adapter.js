@@ -43,7 +43,7 @@
       if (el.closest('.p-image-img-mask, .p-image-img-wrapper')) continue;
       const logAttr = (el.getAttribute('data-log_click_for') || '').toLowerCase();
       if (logAttr.includes('close')) continue;
-      const target = el.closest('span.sc-kGRGSO, button, [role="button"], span[tabindex], a') || el;
+      const target = el.closest('[data-log_click_for], button, [role="button"], span[tabindex], a') || el;
       if (seenTargets.has(target)) continue;
       seenTargets.add(target);
       try {
@@ -76,7 +76,18 @@
     const skuLine = Array.from(document.querySelectorAll('div, span')).find((el) =>
       /^SKU người bán:/i.test((el.textContent || '').trim())
     );
-    const card = skuLine ? skuLine.closest('.sc-ccVCaX') || skuLine.parentElement?.parentElement : null;
+    let card = null;
+    if (skuLine) {
+      let cur = skuLine.parentElement;
+      for (let i = 0; i < 4 && cur && cur !== document.body; i++) {
+        if (/₫/.test(cur.innerText || '')) {
+          card = cur;
+          break;
+        }
+        cur = cur.parentElement;
+      }
+      if (!card) card = skuLine.parentElement?.parentElement || null;
+    }
     if (card) {
       const lines = (card.innerText || '')
         .split('\n')

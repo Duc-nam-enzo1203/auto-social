@@ -91,8 +91,9 @@ model User {
   customers     Customer[]
   orders        Order[]
   issues        OrderIssue[]
-  kocs          Koc[]
-  notifications Notification[]
+  kocs                  Koc[]
+  notifications         Notification[]
+  negativeReviewReports NegativeReviewReport[]
 }
 
 model Setting {
@@ -486,4 +487,25 @@ model Notification {
 
   @@unique([userId, refKey])
   @@index([userId, read])
+}
+
+model NegativeReviewReport {
+  id                 Int      @id @default(autoincrement())
+  reportDate         DateTime @unique
+  newCount           Int      @default(0)
+  publicRepliedCount Int      @default(0)
+  reportedCount      Int      @default(0)
+  reportedOrderCodes String?
+  removedCount       Int      @default(0)
+  rejectedCount      Int      @default(0)
+  messagedCount      Int      @default(0)
+  updatedReviewCount Int      @default(0)
+  topCustomerIssue   String?
+  escalationNote     String?
+  ownerId            Int?
+  owner              User?    @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([reportDate])
 }

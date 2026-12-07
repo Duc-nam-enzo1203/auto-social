@@ -56,6 +56,20 @@ const EVAL_CASES = [
       !/tăng 1 size|2XL/i.test(res.replyText),
   },
   {
+    name: 'datnguyen84545848: "m65 50kg mún mặc trên mông thì size nào" trên Áo Phông (dù có KHO SẢN PHẨM BACKEND chứa Long Tee) -> Áo T-Shirt S, KHÔNG Long Tee, KHÔNG tăng size',
+    input: {
+      lastCustomerMessage: 'm65 50kg mún mặc trên mông thì size nào',
+      productContext:
+        'Sản phẩm Áo Phông Đen Nam BEYOND Dream Tears 195.020₫ Đã bán 52522\n\n=== KHO SẢN PHẨM BACKEND ===\nÁo Thun Dài Tay Long Tee (LT7)',
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      /T-Shirt/i.test(res.replyText) &&
+      !/Long Tee/i.test(res.replyText) &&
+      /size S/i.test(res.replyText) &&
+      !/tăng lên size/i.test(res.replyText),
+  },
+  {
     name: 'Khách >85kg (1m78 90kg) -> từ chối khéo vì XL tối đa 85kg',
     input: { lastCustomerMessage: 'Shop ơi 1m78 90kg mặc size nào vừa ạ' },
     check: (res) => res.action === 'reply' && /85kg/.test(res.replyText) && /chật|chưa có size/i.test(res.replyText),

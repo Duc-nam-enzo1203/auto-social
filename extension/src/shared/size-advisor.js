@@ -129,7 +129,8 @@ export function parseBodyMetrics(text) {
  */
 export function detectProductChart(messageText, productContext = '') {
   const msgNorm = stripDiacritics(messageText);
-  const prodNorm = stripDiacritics(productContext);
+  const cleanProductCtx = String(productContext || '').replace(/===\s*KHO SẢN PHẨM BACKEND\s*===[\s\S]*/i, '').trim();
+  const prodNorm = stripDiacritics(cleanProductCtx);
   if (!msgNorm && !prodNorm) return null;
 
   // Check more specific aliases first (long_tee before tshirt, short_gio/cargo/quan_ni)
@@ -246,6 +247,7 @@ export function adviseSize(messageText, productContext = '') {
 
       const normMsg = stripDiacritics(messageText);
       const asksLength = /\b(coc|bi ngan|co ngan|mac ngan|dai bao nhieu)\b/.test(normMsg);
+      const wantsShortFit = /\b(tren mong|khong dai|k dai|ko dai|mac gon|vua van)\b/.test(normMsg);
 
       let reply = `Dạ với thông số ${metricDesc}, mẫu ${chart.name} bên shop mình phù hợp size ${primary.size} (${primary.specs}) ạ.`;
       if (asksLength) {
@@ -257,6 +259,8 @@ export function adviseSize(messageText, productContext = '') {
               : ' (bạn cho shop xin thêm cân nặng để tư vấn chuẩn size nhất nhé ạ!)'
             : '.';
         reply = `Dạ với ${subjectLabel} ${metricDesc}, mẫu ${chart.name} size ${primary.size} có thông số ${primary.specs} ạ${weightNote}`;
+      } else if (wantsShortFit) {
+        reply += ` Nếu mình muốn mặc gọn trên mông thì chọn đúng size ${primary.size} là vừa đẹp, không cần tăng size đâu nhé ạ!`;
       } else if (alt) {
         reply += ` Nếu thích mặc gọn vừa vặn hơn thì mình có thể cân nhắc size ${alt.size}, còn thích rộng thoải mái thì chọn size ${primary.size} nhé ạ!`;
       } else if (!isMaxSize) {

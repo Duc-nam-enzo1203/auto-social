@@ -395,6 +395,15 @@
         .join('\n---\n')
         .slice(0, 800);
     }
+    if (!productContext) {
+      const sharedCardText = msgElements
+        .map((el) => (el.innerText || '').replace(/\s+/g, ' ').trim())
+        .filter((t) => /₫/.test(t) && /(sản phẩm|đã bán)/i.test(t) && t.length <= 400)
+        .slice(-1)[0];
+      if (sharedCardText) {
+        productContext = sharedCardText;
+      }
+    }
 
     const orderListContainer = queryFirst(activeSelectors.orderContext, document);
     let orderContext = '';
@@ -410,7 +419,6 @@
           .map((l) => l.trim())
           .filter(Boolean);
         const statusLine =
-          (card.querySelector('.M0iSJ7CALEWRuomYrgAu')?.textContent || '').trim() ||
           lines.find((l) =>
             /^(đang chờ lấy hàng|đang chờ vận chuyển|đang trung chuyển|đang giao hàng|đang giao|đã giao hàng|đã giao|đã hoàn thành|đã hủy|chờ xác nhận)/i.test(
               l
@@ -423,31 +431,27 @@
           lines.find((l) => /^#\d{8,}/.test(l)) ||
           '';
         const orderId = orderIdLine.replace(/^#/, '').trim();
-        const dateLine =
-          (card.querySelector('.A44gWpLlNDCbGpXn4cEw')?.textContent || '').trim() ||
-          lines.find((l) => /^\d{2}\/\d{2}\/\d{4}/.test(l)) ||
-          '';
+        const dateLine = lines.find((l) => /^\d{2}\/\d{2}\/\d{4}/.test(l)) || '';
         const productLine =
-          (card.querySelector('.awkFoYcGZiSVFCy4eGqM')?.textContent || '').trim() ||
-          lines.find((l) => l.length > 20 && !/^#/.test(l) && l !== statusLine) ||
-          '';
-        const variantNodes = Array.from(card.querySelectorAll('.IWpw3cpdse6aza8NXXom')).map((el) =>
-          (el.textContent || '').trim()
-        );
+          lines.find(
+            (l) =>
+              l.length > 20 &&
+              !/^#/.test(l) &&
+              l !== statusLine &&
+              !/^\d{2}\/\d{2}\/\d{4}/.test(l) &&
+              !/^(gửi đơn hàng|đề xuất giải pháp|thêm ghi chú|vận chuyển tiêu chuẩn)/i.test(l)
+          ) || '';
         const variantLine =
-          variantNodes.find((t) => t && !/₫\s*$/.test(t)) ||
           lines.find(
             (l) =>
               l !== productLine &&
               l !== statusLine &&
               (/(?:màu|phân loại|size)/i.test(l) || /,\s*(?:xs|s|m|l|xl|2xl|xxl)\b/i.test(l)) &&
-              !/₫\s*$/.test(l)
-          ) ||
-          '';
+              !/₫\s*$/.test(l) &&
+              l.length <= 80
+          ) || '';
         const refundIdx = lines.findIndex((l) => /^Trả hàng\/hoàn tiền$/i.test(l));
-        const refundStatus =
-          (card.querySelector('.WSIPkQk4W0b0meGtoVAy, .DxaBS4Ckbnj91QF7nE0N')?.textContent || '').trim() ||
-          (refundIdx >= 0 && lines[refundIdx + 1] ? lines[refundIdx + 1] : '');
+        const refundStatus = refundIdx >= 0 && lines[refundIdx + 1] ? lines[refundIdx + 1] : '';
 
         orders.push({
           orderId,
