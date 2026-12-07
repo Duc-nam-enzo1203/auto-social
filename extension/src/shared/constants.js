@@ -92,6 +92,7 @@ export const DEFAULT_SETTINGS = {
   handoffOnMediaOnly: true,
   maxLogs: 100,
   googleSheetUrl: '',
+  reviewSheetUrl: '',
   backendUrl: '',
   backendApiKey: '',
   orderSyncTarget: 'sheet_first',

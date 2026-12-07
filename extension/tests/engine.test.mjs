@@ -26,6 +26,12 @@ import {
 import { enforceChannelPolicy } from '../src/shared/policy-guard.js';
 import { extractOrderDetails } from '../src/shared/order-advisor.js';
 import { testSheetConnection, checkExistingOrder, appendOrderToSheet } from '../src/shared/sheet-client.js';
+import {
+  listPendingReviews,
+  markReviewResultOnSheet,
+  buildReviewOutreachMessage,
+  parseManualOrderIds,
+} from '../src/shared/review-client.js';
 import { testBackendConnection, syncOrderToBackend, searchBackendProducts } from '../src/shared/backend-client.js';
 import { adviseJtOrder, normalizeJtStatus } from '../src/shared/jt-advisor.js';
 import { selectProductImagesForReply } from '../src/shared/pipeline.js';
@@ -793,4 +799,74 @@ test('pipeline verifies exchange tag photos via Vision (no -> ask tag, unclear -
   assert.equal(yesRes.action, 'reply');
   assert.equal(yesRes.ruleName, 'Policy: Xác nhận đổi size');
   assert.equal(sheetCalled, true);
+});
+
+test('review-client lists pending reviews, marks results, and builds policy-safe messages', async () => {
+  const sheetUrl = 'https://script.google.com/macros/s/AKfycbTestReviews/exec';
+  const mockFetch = async (url, opts) => {
+    if (opts?.method === 'GET' && url.includes('action=listReviews')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          sheetName: 'Đánh giá',
+          reviews: [
+            {
+              rowNumber: 2,
+              orderId: '587331850590848297',
+              productCode: 'QN4',
+              variant: 'Màu Đen, L',
+              stars: 2,
+              content: '(không ghi)',
+              suggestedMessage:
+                '[NHẮN KHÁCH] Dream Tears cảm ơn bạn đã mua hàng. Shop thấy bạn chưa hài lòng với sản phẩm.',
+            },
+          ],
+        }),
+      };
+    }
+    const body = JSON.parse(opts?.body || '{}');
+    if (body.action === 'markReviewResult') {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          rowNumber: body.rowNumber,
+          result: body.result,
+        }),
+      };
+    }
+    return { ok: false, status: 400, json: async () => ({}) };
+  };
+
+  const listRes = await listPendingReviews(sheetUrl, {}, mockFetch);
+  assert.equal(listRes.ok, true);
+  assert.equal(listRes.reviews.length, 1);
+  assert.equal(listRes.reviews[0].orderId, '587331850590848297');
+
+  const msgFromSheet = buildReviewOutreachMessage(listRes.reviews[0], 'Dream Tears');
+  assert.equal(
+    msgFromSheet,
+    'Dream Tears cảm ơn bạn đã mua hàng. Shop thấy bạn chưa hài lòng với sản phẩm.'
+  );
+  assert.equal(detectPolicyViolation(msgFromSheet).safe, true);
+
+  const msgFallback = buildReviewOutreachMessage(
+    { orderId: '587511604766869080', productCode: 'LT7', variant: 'Màu Trắng, L', stars: 1, content: 'áo rộng' },
+    'Dream Tears'
+  );
+  assert.match(msgFallback, /1 sao/);
+  assert.match(msgFallback, /LT7/);
+  assert.equal(detectPolicyViolation(msgFallback).safe, true);
+
+  const markRes = await markReviewResultOnSheet(
+    sheetUrl,
+    { orderId: '587331850590848297', rowNumber: 2, result: 'Đã nhắn khách' },
+    mockFetch
+  );
+  assert.equal(markRes.ok, true);
+  assert.equal(markRes.result, 'Đã nhắn khách');
+
+  const parsedIds = parseManualOrderIds('#587331850590848297, 587214700939085645;\n587331850590848297  587511604766869080\nabc');
+  assert.deepEqual(parsedIds, ['587331850590848297', '587214700939085645', '587511604766869080']);
 });

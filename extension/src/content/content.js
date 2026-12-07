@@ -410,7 +410,16 @@
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         try {
           if (msg?.type === 'DIAGNOSE_SELECTORS') {
-            sendResponse({ ok: true, report: domAdapter.diagnoseSelectors() });
+            const report = domAdapter.diagnoseSelectors();
+            if (!isMetaPage && location.pathname.startsWith('/order')) {
+              const searchInput = document.querySelector(
+                'input[placeholder*="ID đơn hàng" i], input[placeholder*="Tìm kiếm" i]'
+              );
+              const orderLinks = document.querySelectorAll('a[href*="/order/detail"]');
+              report.orderListSearchInput = { matched: Boolean(searchInput), count: searchInput ? 1 : 0 };
+              report.orderListOrderLink = { matched: orderLinks.length > 0, count: orderLinks.length };
+            }
+            sendResponse({ ok: true, report });
             return true;
           }
           if (msg?.type === 'SCAN_NOW') {
@@ -485,6 +494,92 @@
               }
               showToast(`⭐ Đã xử lý ${limit} hội thoại gắn sao: +${created} mới, ${duplicate} trùng, ${skipped} bỏ qua.`);
               sendResponse({ ok: true, total: limit, created, duplicate, skipped, reasons });
+            })().catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+            return true;
+          }
+
+          if (msg?.type === 'TIKTOK_OPEN_CONVERSATION_BY_QUERY') {
+            (async () => {
+              if (typeof domAdapter.openConversationByQuery !== 'function') {
+                sendResponse({ ok: false, error: 'Adapter chưa hỗ trợ tìm kiếm hội thoại.' });
+                return;
+              }
+              const res = await domAdapter.openConversationByQuery(msg.payload?.query || '');
+              sendResponse(res);
+            })().catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+            return true;
+          }
+          if (msg?.type === 'TIKTOK_SEND_REVIEW_OUTREACH') {
+            (async () => {
+              const { replyText, mode = 'copilot', skipIfAlreadyMessaged = true } = msg.payload || {};
+              if (!replyText || !String(replyText).trim()) {
+                sendResponse({ ok: false, error: 'Thiếu nội dung tin nhắn.' });
+                return;
+              }
+              let conv = null;
+              for (let i = 0; i < 16; i++) {
+                conv = domAdapter.getActiveConversation();
+                if (conv && conv.conversationId) break;
+                await sleep(500);
+              }
+              if (!conv) {
+                sendResponse({ ok: false, error: 'Không đọc được khung chat khách hàng.' });
+                return;
+              }
+
+              if (skipIfAlreadyMessaged && Array.isArray(conv.messages)) {
+                const alreadySent = conv.messages.some(
+                  (m) =>
+                    m.sender === 'shop' &&
+                    /(đánh giá\s*[12]\s*sao|chỗ nào chưa ưng|chưa hài lòng với sản phẩm|cập nhật lại đánh giá)/i.test(
+                      m.text || ''
+                    )
+                );
+                if (alreadySent) {
+                  showToast(`ℹ️ ${conv.customerName} đã được nhắn hỗ trợ đánh giá trước đó — bỏ qua.`, false);
+                  sendResponse({
+                    ok: true,
+                    skipped: true,
+                    reason: 'already_messaged_review',
+                    customerName: conv.customerName,
+                    conversationId: conv.conversationId,
+                  });
+                  return;
+                }
+              }
+
+              const fillRes = domAdapter.fillChatInput(String(replyText).trim());
+              if (!fillRes?.ok) {
+                sendResponse({ ok: false, error: fillRes?.error || 'Không điền được vào ô chat.' });
+                return;
+              }
+
+              if (mode === 'auto') {
+                await sleep(400);
+                const sendRes = domAdapter.clickSendButton();
+                if (!sendRes?.ok) {
+                  sendResponse({ ok: false, error: sendRes?.error || 'Không bấm được nút Gửi.' });
+                  return;
+                }
+                showToast(`✅ Đã nhắn hỗ trợ đánh giá cho ${conv.customerName}`);
+                sendResponse({
+                  ok: true,
+                  sent: true,
+                  filled: true,
+                  customerName: conv.customerName,
+                  conversationId: conv.conversationId,
+                });
+                return;
+              }
+
+              showToast(`💡 Đã điền tin nhắn hỗ trợ đánh giá cho ${conv.customerName}. Kiểm tra và bấm Gửi!`);
+              sendResponse({
+                ok: true,
+                sent: false,
+                filled: true,
+                customerName: conv.customerName,
+                conversationId: conv.conversationId,
+              });
             })().catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
             return true;
           }

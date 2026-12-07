@@ -911,6 +911,58 @@
     }
   }
 
+  async function openConversationByQuery(query) {
+    const cleanQuery = String(query || '').replace(/^#/, '').trim();
+    if (!cleanQuery || /\*{3,}/.test(cleanQuery)) {
+      return { ok: false, error: 'Tên khách hàng bị ẩn hoặc trống.' };
+    }
+
+    const searchInput =
+      document.querySelector('input[placeholder*="Tìm kiếm tất cả" i]') ||
+      document.querySelector('input[placeholder*="Search all" i]') ||
+      document.querySelector('input[placeholder*="Tìm kiếm" i]');
+
+    if (!searchInput) {
+      return { ok: false, error: 'Không tìm thấy ô tìm kiếm hội thoại trên trang Chat.' };
+    }
+
+    searchInput.focus();
+    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+    if (nativeSetter) {
+      nativeSetter.call(searchInput, cleanQuery);
+    } else {
+      searchInput.value = cleanQuery;
+    }
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    searchInput.dispatchEvent(new Event('change', { bubbles: true }));
+    searchInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
+    );
+
+    const lowerQuery = cleanQuery.toLowerCase();
+    for (let i = 0; i < 16; i++) {
+      await new Promise((r) => setTimeout(r, 350));
+      const cards = queryAll(activeSelectors.conversationItem, document);
+      if (cards.length === 0) continue;
+
+      const match =
+        cards.find((c) => {
+          const nameEl = queryFirst(activeSelectors.conversationCustomerName, c);
+          const name = (nameEl?.textContent || c.textContent || '').trim().toLowerCase();
+          return name === lowerQuery || name.includes(lowerQuery);
+        }) || cards[0];
+
+      if (match) {
+        const prevSnap = getConversationSnapshot();
+        match.click();
+        await waitForConversationSwitch(prevSnap, 4000);
+        return { ok: true, customerName: cleanQuery };
+      }
+    }
+
+    return { ok: false, error: `Không tìm thấy hội thoại cho "${cleanQuery}" trên trang Chat.` };
+  }
+
   ns.domAdapter = {
     setCustomSelectors,
     getUnreadConversations,
@@ -925,6 +977,7 @@
     starActiveConversation,
     isActiveConversationStarred,
     getStarredConversations,
+    openConversationByQuery,
     diagnoseSelectors,
   };
 })();

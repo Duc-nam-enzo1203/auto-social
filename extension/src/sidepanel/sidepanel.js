@@ -3,6 +3,7 @@ import {
   STORAGE_KEYS,
 } from '../shared/constants.js';
 import { testSheetConnection } from '../shared/sheet-client.js';
+import { parseManualOrderIds } from '../shared/review-client.js';
 import { syncAllFromDashboard, syncExternalPricesToBackend, testBackendConnection } from '../shared/backend-client.js';
 import {
   getSettings,
@@ -120,6 +121,7 @@ async function loadSettingsUI() {
   $('backendApiKey').value = s.backendApiKey || '';
   if ($('orderSyncTarget')) $('orderSyncTarget').value = s.orderSyncTarget || 'sheet_first';
   $('googleSheetUrl').value = s.googleSheetUrl || '';
+  if ($('reviewSheetUrl')) $('reviewSheetUrl').value = s.reviewSheetUrl || '';
   $('jtCacheMinutes').value = s.jtCacheMinutes ?? 5;
   $('metaConsultationFlow').value = s.metaConsultationFlow || '';
   $('metaProductCatalog').value = s.metaProductCatalog || '';
@@ -578,8 +580,134 @@ async function runSelectorDiagnostics(box, pageLabel) {
   }
 }
 
+function renderDiagnosticSection(title, report) {
+  const rows = Object.entries(report)
+    .map(
+      ([k, info]) => `
+      <div class="diag-row">
+        <span>${escapeHtml(k)}</span>
+        <span class="${info.matched ? 'diag-ok' : 'diag-fail'}">
+          ${info.matched ? `OK (${info.count})` : 'Không thấy'}
+        </span>
+      </div>`
+    )
+    .join('');
+  return `<div style="margin-bottom:8px;">
+    <div style="font-weight:600;font-size:11px;margin-bottom:4px;opacity:0.9;">${escapeHtml(title)}</div>
+    ${rows}
+  </div>`;
+}
+
+async function sendMessageWithAutoInject(tabId, message, filesToInject) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, message);
+  } catch (err) {
+    if (chrome.scripting?.executeScript && Array.isArray(filesToInject) && filesToInject.length > 0) {
+      await chrome.scripting.executeScript({ target: { tabId }, files: filesToInject });
+      await new Promise((r) => setTimeout(r, 300));
+      return await chrome.tabs.sendMessage(tabId, message);
+    }
+    throw err;
+  }
+}
+
+async function runAllTikTokDiagnostics(box) {
+  box.classList.add('visible');
+  box.textContent = '⏳ Đang kiểm tra tất cả Selector TikTok trên các tab đang mở...';
+
+  const tiktokTabs = await chrome.tabs.query({
+    url: ['https://seller-vn.tiktok.com/*', 'https://seller.tiktok.com/*', 'https://*.tiktokglobalshop.com/*'],
+  });
+
+  if (tiktokTabs.length === 0) {
+    box.textContent = 'Chưa mở tab TikTok Shop Seller Center nào. Hãy mở trang Chat / Đơn hàng rồi bấm kiểm tra lại.';
+    return;
+  }
+
+  const chatTab =
+    tiktokTabs.find((t) => t.active && /\/chat/i.test(t.url || '')) ||
+    tiktokTabs.find((t) => /\/chat/i.test(t.url || '')) ||
+    tiktokTabs.find((t) => !/\/order/i.test(t.url || ''));
+  const orderDetailTab =
+    tiktokTabs.find((t) => t.active && /\/order\/detail/i.test(t.url || '')) ||
+    tiktokTabs.find((t) => /\/order\/detail/i.test(t.url || ''));
+  const orderListTab =
+    tiktokTabs.find((t) => t.active && /\/order(?:\?|$)/i.test(t.url || '')) ||
+    tiktokTabs.find((t) => /\/order(?:\?|$)/i.test(t.url || ''));
+
+  const sections = [];
+
+  if (chatTab?.id) {
+    try {
+      const res = await sendMessageWithAutoInject(chatTab.id, { type: 'DIAGNOSE_SELECTORS' }, [
+        'src/content/selectors.js',
+        'src/content/channels/tiktok-adapter.js',
+        'src/content/content.js',
+      ]);
+      if (res?.ok && res.report) {
+        sections.push(renderDiagnosticSection('1. Trang Chat TikTok', res.report));
+      }
+    } catch {
+      sections.push(
+        `<div class="diag-row"><span>1. Trang Chat TikTok</span><span class="diag-fail">Cần F5 tải lại tab Chat</span></div>`
+      );
+    }
+  } else {
+    sections.push(
+      `<div class="diag-row"><span>1. Trang Chat TikTok</span><span class="diag-fail">Chưa mở tab Chat</span></div>`
+    );
+  }
+
+  if (orderDetailTab?.id) {
+    try {
+      const res = await sendMessageWithAutoInject(orderDetailTab.id, { type: 'TIKTOK_DIAGNOSE_ORDER_DETAIL' }, [
+        'src/content/channels/tiktok-order-adapter.js',
+      ]);
+      if (res?.ok && res.report) {
+        sections.push(renderDiagnosticSection('2. Trang Chi tiết đơn hàng', res.report));
+      }
+    } catch {
+      sections.push(
+        `<div class="diag-row"><span>2. Trang Chi tiết đơn hàng</span><span class="diag-fail">Cần F5 tải lại tab Chi tiết đơn</span></div>`
+      );
+    }
+  } else {
+    sections.push(
+      `<div class="diag-row"><span>2. Trang Chi tiết đơn hàng</span><span class="diag-fail">Chưa mở tab Chi tiết đơn</span></div>`
+    );
+  }
+
+  if (orderListTab?.id) {
+    try {
+      const res = await sendMessageWithAutoInject(orderListTab.id, { type: 'DIAGNOSE_SELECTORS' }, [
+        'src/content/selectors.js',
+        'src/content/channels/tiktok-adapter.js',
+        'src/content/content.js',
+      ]);
+      if (res?.ok && res.report) {
+        const orderKeys = Object.fromEntries(
+          Object.entries(res.report).filter(([k]) => k.startsWith('orderList'))
+        );
+        if (Object.keys(orderKeys).length > 0) {
+          sections.push(renderDiagnosticSection('3. Trang Quản lý đơn hàng', orderKeys));
+        }
+      }
+    } catch {
+      sections.push(
+        `<div class="diag-row"><span>3. Trang Quản lý đơn hàng</span><span class="diag-fail">Cần F5 tải lại tab Đơn hàng</span></div>`
+      );
+    }
+  } else {
+    sections.push(
+      `<div class="diag-row"><span>3. Trang Quản lý đơn hàng</span><span class="diag-fail">Chưa mở tab Quản lý đơn</span></div>`
+    );
+  }
+
+  box.innerHTML = sections.join('');
+}
+
 $('diagnoseBtn').addEventListener('click', () => {
-  runSelectorDiagnostics($('diagnoseResult'), 'TikTok Shop / Meta');
+  runAllTikTokDiagnostics($('diagnoseResult'));
 });
 
 $('diagnoseMetaBtn')?.addEventListener('click', () => {
@@ -760,6 +888,179 @@ $('testAiInput')?.addEventListener('keydown', (e) => {
 $('testAiResetBtn')?.addEventListener('click', () => {
   testAiHistory = [];
   renderTestAiChat();
+});
+
+// ==================== CSKH ĐÁNH GIÁ TIÊU CỰC (SHEET TRANG 3) ====================
+let pendingReviewRows = [];
+let pendingReviewsFromSheet = false;
+
+function renderPendingReviewsPreview() {
+  const box = $('reviewListPreview');
+  const runBtn = $('runReviewsBatchBtn');
+  if (!box || !runBtn) return;
+
+  runBtn.textContent = `Chạy hỗ trợ (${pendingReviewRows.length})`;
+  runBtn.disabled = pendingReviewRows.length === 0;
+
+  if (pendingReviewRows.length === 0) {
+    box.innerHTML = '';
+    return;
+  }
+
+  box.innerHTML = pendingReviewRows
+    .slice(0, 20)
+    .map((r) => {
+      const info = [r.productCode, r.variant, r.stars ? `${r.stars}★` : ''].filter(Boolean).join(' · ');
+      const content = r.content ? escapeHtml(r.content.slice(0, 60)) : r.suggestedMessage ? '<em>Dùng mẫu tùy chỉnh</em>' : '<em>Nhập thủ công</em>';
+      return `<div style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.06);font-size:11px;">
+        <strong>#${escapeHtml(r.orderId)}</strong> ${info ? `(${escapeHtml(info)})` : ''}<br/>
+        <span style="opacity:0.8;">${content}</span>
+      </div>`;
+    })
+    .join('');
+}
+
+$('saveReviewSheetBtn')?.addEventListener('click', async () => {
+  const url = ($('reviewSheetUrl')?.value || '').trim();
+  await saveSettings({ reviewSheetUrl: url });
+  if ($('reviewOutreachStatus')) {
+    $('reviewOutreachStatus').textContent = url
+      ? '✅ Đã lưu URL Sheet Đánh giá.'
+      : 'ℹ️ Đã xóa URL Sheet Đánh giá.';
+  }
+});
+
+$('fetchReviewsBtn')?.addEventListener('click', async () => {
+  const statusEl = $('reviewOutreachStatus');
+  const url = ($('reviewSheetUrl')?.value || '').trim();
+  if (!url) {
+    if (statusEl) statusEl.textContent = '❌ Vui lòng dán Apps Script URL (Sheet Đánh giá) trước, hoặc dùng ô nhập mã thủ công bên dưới.';
+    return;
+  }
+  await saveSettings({ reviewSheetUrl: url });
+  if (statusEl) statusEl.textContent = '⏳ Đang tải danh sách đánh giá từ Sheet...';
+
+  const res = await chrome.runtime.sendMessage({ type: 'FETCH_PENDING_REVIEWS', payload: { url } });
+  if (!res?.ok) {
+    pendingReviewRows = [];
+    pendingReviewsFromSheet = false;
+    renderPendingReviewsPreview();
+    if (statusEl) statusEl.textContent = `❌ ${res?.error || 'Không tải được dữ liệu từ Sheet.'}`;
+    return;
+  }
+  pendingReviewRows = res.reviews || [];
+  pendingReviewsFromSheet = true;
+  renderPendingReviewsPreview();
+  if (statusEl) {
+    statusEl.textContent =
+      pendingReviewRows.length > 0
+        ? `✅ Tìm thấy ${pendingReviewRows.length} đơn chưa xử lý trên tab "${res.sheetName || 'Đánh giá'}".`
+        : `✅ Tất cả đơn trên tab "${res.sheetName || 'Đánh giá'}" đều đã xử lý!`;
+  }
+});
+
+$('loadManualReviewsBtn')?.addEventListener('click', () => {
+  const statusEl = $('reviewOutreachStatus');
+  const raw = $('manualReviewOrderIds')?.value || '';
+  const customMsg = ($('manualReviewMessage')?.value || '').trim();
+  const ids = parseManualOrderIds(raw);
+  if (ids.length === 0) {
+    if (statusEl) statusEl.textContent = '❌ Chưa có mã đơn hợp lệ trong ô nhập thủ công.';
+    return;
+  }
+  pendingReviewRows = ids.map((orderId) => ({
+    orderId,
+    suggestedMessage: customMsg,
+  }));
+  pendingReviewsFromSheet = false;
+  renderPendingReviewsPreview();
+  if (statusEl) {
+    statusEl.textContent = `✅ Đã nạp ${ids.length} mã đơn thủ công (không qua Sheet). Bấm "Chạy hỗ trợ (${ids.length})" để bắt đầu.`;
+  }
+});
+
+$('sendSingleReviewBtn')?.addEventListener('click', async () => {
+  const statusEl = $('reviewOutreachStatus');
+  const orderId = ($('singleReviewOrderId')?.value || '').replace(/^#/, '').trim();
+  if (!orderId) {
+    if (statusEl) statusEl.textContent = '❌ Vui lòng nhập mã đơn hàng.';
+    return;
+  }
+  const mode = $('reviewOutreachMode')?.value || 'copilot';
+  const customMsg = ($('manualReviewMessage')?.value || '').trim();
+  const matched = pendingReviewRows.find((r) => r.orderId === orderId);
+  const review = matched || { orderId, suggestedMessage: customMsg };
+
+  const btn = $('sendSingleReviewBtn');
+  btn.disabled = true;
+  if (statusEl) statusEl.textContent = `⏳ Đang mở đơn #${orderId} → chuyển sang Chat...`;
+
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'PROCESS_REVIEW_ORDER',
+      payload: { review, mode, updateSheet: mode === 'auto' && pendingReviewsFromSheet && Boolean(matched) },
+    });
+    if (!res?.ok) {
+      if (statusEl) statusEl.textContent = `❌ ${res?.error || 'Thất bại.'}`;
+    } else if (res.skipped) {
+      if (statusEl) statusEl.textContent = `ℹ️ Đơn #${orderId} (${res.customerName || 'Khách'}) đã nhắn trước đó — bỏ qua.`;
+    } else if (res.sent) {
+      if (statusEl) statusEl.textContent = `✅ Đã gửi tin hỗ trợ cho ${res.customerName || orderId}${res.sheetUpdated ? ' & cập nhật Sheet' : ''}.`;
+    } else {
+      if (statusEl) statusEl.textContent = `💡 Đã điền tin nhắn vào khung chat cho ${res.customerName || orderId}. Kiểm tra và bấm Gửi!`;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('runReviewsBatchBtn')?.addEventListener('click', async () => {
+  if (pendingReviewRows.length === 0) return;
+  const statusEl = $('reviewOutreachStatus');
+  const runBtn = $('runReviewsBatchBtn');
+  const stopBtn = $('stopReviewsBatchBtn');
+  const mode = $('reviewOutreachMode')?.value || 'copilot';
+
+  runBtn.disabled = true;
+  if (stopBtn) stopBtn.style.display = 'inline-block';
+  if (statusEl) statusEl.textContent = `⏳ Bắt đầu xử lý ${pendingReviewRows.length} đơn...`;
+
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'BATCH_PROCESS_REVIEWS',
+      payload: { reviews: pendingReviewRows, mode, updateSheet: mode === 'auto' && pendingReviewsFromSheet },
+    });
+    if (!res?.ok) {
+      if (statusEl) statusEl.textContent = `❌ ${res?.error || 'Lỗi chạy hàng loạt.'}`;
+    } else {
+      const doneText = res.cancelled ? '⏹️ Đã dừng' : '✅ Hoàn tất';
+      if (statusEl) {
+        statusEl.textContent = `${doneText}: ${res.sent} đã gửi, ${res.filled} đã điền, ${res.skipped} bỏ qua, ${res.failed} lỗi.`;
+      }
+      if (mode === 'auto') {
+        const processedIds = new Set(
+          (res.results || []).filter((x) => x.ok && (x.sent || x.skipped)).map((x) => x.orderId)
+        );
+        pendingReviewRows = pendingReviewRows.filter((r) => !processedIds.has(r.orderId));
+        renderPendingReviewsPreview();
+      }
+    }
+  } finally {
+    runBtn.disabled = pendingReviewRows.length === 0;
+    if (stopBtn) stopBtn.style.display = 'none';
+  }
+});
+
+$('stopReviewsBatchBtn')?.addEventListener('click', async () => {
+  await chrome.runtime.sendMessage({ type: 'STOP_BATCH_REVIEWS' }).catch(() => {});
+  if ($('reviewOutreachStatus')) $('reviewOutreachStatus').textContent = '⏳ Đang dừng sau đơn hiện tại...';
+});
+
+chrome.runtime.onMessage.addListener((message) => {
+  if (message?.type === 'REVIEW_BATCH_PROGRESS' && $('reviewOutreachStatus')) {
+    const { current, total, orderId } = message.payload || {};
+    $('reviewOutreachStatus').textContent = `⏳ Đang xử lý ${current}/${total}: đơn #${orderId}...`;
+  }
 });
 
 // Initial load

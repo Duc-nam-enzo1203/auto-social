@@ -197,11 +197,77 @@
     };
   }
 
+  async function openCustomerChat() {
+    let chatBtn = null;
+    for (let i = 0; i < 16; i++) {
+      chatBtn =
+        document.querySelector('[data-tid="im.action.order_detail_entrance"]') ||
+        document.querySelector('svg.arco-icon-contact')?.closest('span, button, a, div');
+      if (chatBtn) break;
+      await sleep(500);
+    }
+    if (!chatBtn) {
+      return { ok: false, error: 'Không tìm thấy nút Chat trên trang chi tiết đơn hàng.' };
+    }
+
+    // Reveal masked username so we have the exact handle as a fallback for Chat search
+    await clickRevealEyeIcons();
+    await sleep(400);
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const orderId = urlParams.get('order_no') || '';
+    const { customerName } = extractBuyerInfo();
+    const itemSpec = extractProductSummary();
+
+    if (typeof chatBtn.click === 'function') {
+      chatBtn.click();
+    } else {
+      chatBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    }
+
+    await sleep(300);
+    const sidePanel = document.querySelector('#workbench-side-panel-root');
+    const sidePanelOpened = Boolean(sidePanel && sidePanel.getAttribute('data-side-panel-mode') === 'open');
+
+    return { ok: true, clicked: true, orderId, customerName, itemSpec, sidePanelOpened };
+  }
+
+  function diagnoseOrderDetailSelectors() {
+    const card = getCustomerCard();
+    const chatEl =
+      document.querySelector('[data-tid="im.action.order_detail_entrance"]') ||
+      document.querySelector('svg.arco-icon-contact');
+    const eyeEls = document.querySelectorAll(
+      'svg.arco-icon-eye_invisible, [data-log_click_for="open_phone_plaintext"]'
+    );
+    const skuEl = Array.from(document.querySelectorAll('div, span')).find((el) =>
+      /^SKU người bán:/i.test((el.textContent || '').trim())
+    );
+    return {
+      orderDetailCustomerCard: { matched: Boolean(card), count: card ? 1 : 0 },
+      orderDetailChatBtn: { matched: Boolean(chatEl), count: chatEl ? 1 : 0 },
+      orderDetailEyeReveal: { matched: eyeEls.length > 0, count: eyeEls.length },
+      orderDetailSkuLine: { matched: Boolean(skuEl), count: skuEl ? 1 : 0 },
+    };
+  }
+
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message?.type !== 'TIKTOK_EXTRACT_ORDER_DETAIL') return false;
-    extractOrderDetail()
-      .then((result) => sendResponse({ ok: true, result }))
-      .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
-    return true;
+    if (message?.type === 'TIKTOK_EXTRACT_ORDER_DETAIL') {
+      extractOrderDetail()
+        .then((result) => sendResponse({ ok: true, result }))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (message?.type === 'TIKTOK_OPEN_CUSTOMER_CHAT') {
+      openCustomerChat()
+        .then((result) => sendResponse(result))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (message?.type === 'TIKTOK_DIAGNOSE_ORDER_DETAIL') {
+      sendResponse({ ok: true, report: diagnoseOrderDetailSelectors() });
+      return true;
+    }
+    return false;
   });
 })();

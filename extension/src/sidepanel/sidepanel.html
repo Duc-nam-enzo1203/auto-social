@@ -101,6 +101,49 @@
 
       <div class="section-block form-stack">
         <div class="section-head">
+          <h2>CSKH Đánh Giá Tiêu Cực (Sheet Trang 3)</h2>
+        </div>
+        <p class="hint-text">Đọc danh sách đơn 1–2★ chưa xử lý từ tab <strong>Đánh giá</strong>, mở chi tiết đơn → bấm icon Chat → nhắn hỗ trợ khách.</p>
+        <label>
+          <span>Apps Script URL (Sheet Đánh giá)</span>
+          <div class="input-group">
+            <input type="url" id="reviewSheetUrl" placeholder="https://script.google.com/macros/s/.../exec" />
+            <button id="saveReviewSheetBtn" class="btn btn-secondary" type="button">Lưu</button>
+          </div>
+        </label>
+        <label>
+          <span>Chế độ nhắn khách</span>
+          <select id="reviewOutreachMode">
+            <option value="copilot">Chỉ điền gợi ý vào ô chat (Copilot - An toàn)</option>
+            <option value="auto">Tự động gửi tin &amp; cập nhật Sheet (Auto)</option>
+          </select>
+        </label>
+        <div class="btn-row" style="flex-wrap:wrap;">
+          <button id="fetchReviewsBtn" class="btn btn-secondary" type="button">Tải đơn từ Sheet</button>
+          <button id="runReviewsBatchBtn" class="btn btn-primary" type="button" disabled>Chạy hỗ trợ (0)</button>
+          <button id="stopReviewsBatchBtn" class="btn btn-secondary" type="button" style="display:none;">Dừng</button>
+        </div>
+        <div class="input-group">
+          <input type="text" id="singleReviewOrderId" placeholder="Hoặc nhập 1 mã đơn (VD: 587331850590848297)" />
+          <button id="sendSingleReviewBtn" class="btn btn-primary" type="button">Mở Chat</button>
+        </div>
+        <label>
+          <span>Hoặc nhập nhiều mã đơn thủ công (không cần Sheet)</span>
+          <textarea id="manualReviewOrderIds" rows="3" placeholder="Dán nhiều mã đơn (mỗi dòng 1 mã hoặc cách nhau dấu phẩy)...&#10;VD:&#10;587331850590848297&#10;587214700939085645"></textarea>
+        </label>
+        <label>
+          <span>Nội dung nhắn tùy chỉnh (để trống = dùng mẫu mặc định)</span>
+          <textarea id="manualReviewMessage" rows="2" placeholder="VD: Shop thấy mình chưa hài lòng với đơn hàng, bạn cho shop biết vấn đề để hỗ trợ ngay nhé ạ!"></textarea>
+        </label>
+        <div class="btn-row">
+          <button id="loadManualReviewsBtn" class="btn btn-secondary" type="button">Nạp DS thủ công</button>
+        </div>
+        <div id="reviewOutreachStatus" class="hint-text"></div>
+        <div id="reviewListPreview" class="diagnose-box" style="max-height:150px;overflow:auto;"></div>
+      </div>
+
+      <div class="section-block form-stack">
+        <div class="section-head">
           <h2>Kiểm tra &amp; Tùy chỉnh DOM Selectors (TikTok)</h2>
         </div>
         <p class="hint-text">Mở tab TikTok Shop Seller Center rồi bấm kiểm tra khi giao diện sàn cập nhật.</p>

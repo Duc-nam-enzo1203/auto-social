@@ -18,9 +18,15 @@ import { extractExchangeFromConversation, runConversationPipeline } from '../sha
 import { extractStylePairs, mergeLearnedExamples } from '../shared/style-learner.js';
 import { generateGeminiReply, testGeminiConnection, verifyTagPhotoWithGemini } from '../shared/gemini-client.js';
 import { appendOrderToSheet } from '../shared/sheet-client.js';
+import {
+  listPendingReviews,
+  markReviewResultOnSheet,
+  buildReviewOutreachMessage,
+} from '../shared/review-client.js';
+import { enforceChannelPolicy } from '../shared/policy-guard.js';
 import { syncOrderToBackend, searchBackendProducts, syncReplyLogToBackend } from '../shared/backend-client.js';
 import { queryJtOrder } from './jt-bridge.js';
-import { fetchTikTokOrderDetail } from './tiktok-order-bridge.js';
+import { fetchTikTokOrderDetail, openCustomerChatFromOrderDetail } from './tiktok-order-bridge.js';
 
 chrome.runtime.onInstalled.addListener(async () => {
   if (chrome.sidePanel?.setPanelBehavior) {
@@ -303,6 +309,89 @@ async function handleProcessConversation(payload) {
   return result;
 }
 
+let reviewBatchCancelled = false;
+
+function sleepSw(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function processSingleReviewOutreach(review, settings, options = {}) {
+  const mode = options.mode || 'copilot';
+  const skipIfAlreadyMessaged = options.skipIfAlreadyMessaged !== false;
+  const updateSheet = Boolean(options.updateSheet);
+
+  const rawReply = buildReviewOutreachMessage(review, settings.shopName);
+  const guarded = enforceChannelPolicy(rawReply, 'tiktok');
+  const replyText = guarded.replyText || rawReply;
+
+  const navRes = await openCustomerChatFromOrderDetail(review.orderId);
+  if (!navRes?.ok || !navRes.chatTabId) {
+    return {
+      ok: false,
+      orderId: review.orderId,
+      error: navRes?.error || 'Không mở được tab chat từ chi tiết đơn.',
+    };
+  }
+
+  let sendRes = null;
+  try {
+    sendRes = await chrome.tabs.sendMessage(navRes.chatTabId, {
+      type: 'TIKTOK_SEND_REVIEW_OUTREACH',
+      payload: { replyText, mode, skipIfAlreadyMessaged },
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      orderId: review.orderId,
+      error: `Không gửi được lệnh tới tab Chat: ${err?.message || err}`,
+    };
+  }
+
+  if (!sendRes?.ok) {
+    return {
+      ok: false,
+      orderId: review.orderId,
+      error: sendRes?.error || 'Lỗi khi thao tác trên khung chat.',
+    };
+  }
+
+  let sheetUpdated = false;
+  if (updateSheet && settings.reviewSheetUrl && (sendRes.sent || sendRes.reason === 'already_messaged_review')) {
+    const markRes = await markReviewResultOnSheet(settings.reviewSheetUrl, {
+      orderId: review.orderId,
+      rowNumber: review.rowNumber,
+      result: sendRes.sent ? 'Đã nhắn khách' : 'Đã trả lời',
+    });
+    sheetUpdated = Boolean(markRes?.ok);
+  }
+
+  if (sendRes.sent) {
+    await appendLog(
+      {
+        channel: 'tiktok',
+        type: 'review_outreach',
+        conversationId: sendRes.conversationId || `review_${review.orderId}`,
+        customerName: sendRes.customerName || navRes.orderInfo?.customerName || 'Khách hàng',
+        customerMessage: `[Đánh giá ${review.stars || '?'}★] #${review.orderId}`,
+        replyText,
+        source: 'Sheet Đánh giá (Trang 3)',
+      },
+      settings.maxLogs
+    );
+  }
+
+  return {
+    ok: true,
+    orderId: review.orderId,
+    customerName: sendRes.customerName || navRes.orderInfo?.customerName || '',
+    sent: Boolean(sendRes.sent),
+    filled: Boolean(sendRes.filled),
+    skipped: Boolean(sendRes.skipped),
+    reason: sendRes.reason || '',
+    sheetUpdated,
+  };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
@@ -471,6 +560,88 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             syncOrderToSheet: null, // Dry-run: never create real orders when testing AI
           });
           sendResponse({ ok: true, result: res });
+          break;
+        }
+        case 'FETCH_PENDING_REVIEWS': {
+          const settings = await getSettings();
+          const url = String(message.payload?.url || settings.reviewSheetUrl || '').trim();
+          const includeDone = Boolean(message.payload?.includeDone);
+          const res = await listPendingReviews(url, { includeDone });
+          sendResponse(res);
+          break;
+        }
+        case 'PROCESS_REVIEW_ORDER': {
+          const settings = await getSettings();
+          const p = message.payload || {};
+          const review = p.review || { orderId: p.orderId };
+          const res = await processSingleReviewOutreach(review, settings, {
+            mode: p.mode || 'copilot',
+            skipIfAlreadyMessaged: p.skipIfAlreadyMessaged !== false,
+            updateSheet: Boolean(p.updateSheet),
+          });
+          sendResponse(res);
+          break;
+        }
+        case 'STOP_BATCH_REVIEWS': {
+          reviewBatchCancelled = true;
+          sendResponse({ ok: true });
+          break;
+        }
+        case 'BATCH_PROCESS_REVIEWS': {
+          const settings = await getSettings();
+          const p = message.payload || {};
+          const reviews = Array.isArray(p.reviews) ? p.reviews : [];
+          if (reviews.length === 0) {
+            sendResponse({ ok: false, error: 'Không có đơn đánh giá nào để xử lý.' });
+            break;
+          }
+          const mode = p.mode || 'copilot';
+          const updateSheet = mode === 'auto' && p.updateSheet !== false;
+          reviewBatchCancelled = false;
+
+          let sent = 0;
+          let filled = 0;
+          let skipped = 0;
+          let failed = 0;
+          const results = [];
+
+          for (let i = 0; i < reviews.length; i++) {
+            if (reviewBatchCancelled) break;
+            const r = reviews[i];
+            chrome.runtime
+              .sendMessage({
+                type: 'REVIEW_BATCH_PROGRESS',
+                payload: { current: i + 1, total: reviews.length, orderId: r.orderId },
+              })
+              .catch(() => {});
+
+            const itemRes = await processSingleReviewOutreach(r, settings, {
+              mode,
+              skipIfAlreadyMessaged: p.skipIfAlreadyMessaged !== false,
+              updateSheet,
+            });
+            results.push(itemRes);
+            if (!itemRes.ok) failed++;
+            else if (itemRes.skipped) skipped++;
+            else if (itemRes.sent) sent++;
+            else if (itemRes.filled) filled++;
+
+            if (i < reviews.length - 1 && !reviewBatchCancelled) {
+              const delay = Math.floor(Math.random() * 2500) + 3000;
+              await sleepSw(delay);
+            }
+          }
+
+          sendResponse({
+            ok: true,
+            cancelled: reviewBatchCancelled,
+            total: reviews.length,
+            sent,
+            filled,
+            skipped,
+            failed,
+            results,
+          });
           break;
         }
         default:

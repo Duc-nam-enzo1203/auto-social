@@ -12,7 +12,8 @@
     "storage",
     "sidePanel",
     "activeTab",
-    "tabs"
+    "tabs",
+    "scripting"
   ],
   "host_permissions": [
     "https://seller-vn.tiktok.com/*",
