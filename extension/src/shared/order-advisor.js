@@ -36,11 +36,209 @@ export function extractLatestOrderStatus(orderContext = '') {
 }
 
 /**
- * Extracts structured details (orderId, status, itemSpec, size, color) from orderContext.
+ * Parses VN order date ("DD/MM/YYYY" or "DD/MM/YYYY HH:mm:ss") into a Date.
+ * @param {string} dateStr
+ * @returns {Date | null}
+ */
+export function parseVnOrderDate(dateStr = '') {
+  const m = String(dateStr || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  if (!day || !month || !year) return null;
+  return new Date(year, month - 1, day);
+}
+
+/**
+ * Returns whole days elapsed since orderDate (order creation date, NOT delivery date).
+ * @param {string} dateStr
+ * @param {Date} [now]
+ * @returns {number | null}
+ */
+export function daysSinceOrder(dateStr = '', now = new Date()) {
+  const dt = parseVnOrderDate(dateStr);
+  if (!dt) return null;
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const orderStart = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  return Math.floor((todayStart.getTime() - orderStart.getTime()) / 86_400_000);
+}
+
+/**
+ * Checks whether an order's "Trả hàng/hoàn tiền" field indicates an active or completed refund/return.
+ * @param {string} refundStatus
+ * @returns {boolean}
+ */
+export function hasActiveOrCompletedRefund(refundStatus = '') {
+  const norm = stripDiacritics(refundStatus).trim();
+  if (!norm) return false;
+  if (norm.includes('khong co lich su') || norm.includes('no history')) return false;
+  return /(hoan tien|tra hang|hoan hang|yeu cau|dang xu ly|da hoan tat|return|refund)/i.test(norm);
+}
+
+/**
+ * Parses structured orders from `structuredOrders` array or formatted `orderContext` lines.
  * @param {string} orderContext
+ * @param {Array} [structuredOrders]
+ */
+export function parseOrdersFromContext(orderContext = '', structuredOrders = []) {
+  if (Array.isArray(structuredOrders) && structuredOrders.length > 0) {
+    return structuredOrders.map((o) => ({
+      orderId: String(o.orderId || '').replace(/^#/, '').trim(),
+      status: String(o.status || '').trim(),
+      orderDate: String(o.orderDate || '').trim(),
+      productTitle: String(o.productTitle || '').trim(),
+      variant: String(o.variant || '').trim(),
+      refundStatus: String(o.refundStatus || '').trim(),
+    }));
+  }
+  if (!orderContext || typeof orderContext !== 'string') return [];
+  return orderContext
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const idM = line.match(/#?(\d{8,})/);
+      const stM = line.match(/Trạng thái:\s*([^|\n]+)/i);
+      const dtM = line.match(/Ngày:\s*([^|\n]+)/i);
+      const spM = line.match(/SP:\s*([^|\n]+)/i);
+      const varM = line.match(/Phân loại:\s*([^|\n]+)/i);
+      const refM = line.match(/Hoàn tiền:\s*([^|\n]+)/i);
+      return {
+        orderId: idM ? idM[1] : '',
+        status: stM ? stM[1].trim() : extractLatestOrderStatus(line),
+        orderDate: dtM ? dtM[1].trim() : '',
+        productTitle: spM ? spM[1].trim() : '',
+        variant: varM ? varM[1].trim() : '',
+        refundStatus: refM ? refM[1].trim() : '',
+      };
+    })
+    .filter((o) => o.orderId || o.status || o.productTitle);
+}
+
+/**
+ * Resolves which order the customer wants to exchange, using Order ID first,
+ * then product/color hints (from chat or Vision), and requesting Order ID if ambiguous.
+ */
+export function resolveTargetOrder({
+  orders = [],
+  orderContext = '',
+  messages = [],
+  lastCustomerMessage = '',
+  detectedItem = '',
+} = {}) {
+  const allOrders = parseOrdersFromContext(orderContext, orders);
+  const activeOrders = allOrders.filter((o) => !/đã hủy|cancelled/i.test(o.status || ''));
+  if (activeOrders.length === 0) {
+    return { matched: false, needsOrderId: false, candidates: [] };
+  }
+
+  // 1. Explicit Order ID mentioned in customer messages (newest first)
+  const customerTexts = [
+    lastCustomerMessage,
+    ...(Array.isArray(messages)
+      ? messages
+          .filter((m) => m?.sender === 'customer' || m?.sender === 'shop')
+          .map((m) => m.text || '')
+          .reverse()
+      : []),
+  ].filter(Boolean);
+
+  for (const txt of customerTexts) {
+    const idMatches = txt.match(/#?\d{8,}/g) || [];
+    for (const rawId of idMatches) {
+      const clean = rawId.replace(/^#/, '');
+      const exact = activeOrders.find((o) => o.orderId === clean);
+      if (exact) {
+        return { matched: true, order: exact, reason: 'order_id' };
+      }
+      // Also check if customer typed an Order ID of a cancelled order
+      const cancelledMatch = allOrders.find((o) => o.orderId === clean);
+      if (cancelledMatch) {
+        return { matched: true, order: cancelledMatch, reason: 'order_id_cancelled' };
+      }
+    }
+    // Check 4-6 trailing digits if customer wrote e.g. "đơn đuôi 3726" or "mã 3726"
+    const tailMatches = txt.match(/\b\d{4,6}\b/g) || [];
+    for (const tail of tailMatches) {
+      const hits = activeOrders.filter((o) => o.orderId && o.orderId.endsWith(tail));
+      if (hits.length === 1) {
+        return { matched: true, order: hits[0], reason: 'order_id_tail' };
+      }
+    }
+  }
+
+  // 2. Single non-cancelled order -> unambiguous
+  if (activeOrders.length === 1) {
+    return { matched: true, order: activeOrders[0], reason: 'single_order' };
+  }
+
+  // 3. Multiple active orders -> try matching by color / product hints from Vision + chat
+  const hintNorm = stripDiacritics(
+    [
+      detectedItem,
+      lastCustomerMessage,
+      ...(Array.isArray(messages) ? messages.filter((m) => m?.sender === 'customer').map((m) => m.text || '') : []),
+    ]
+      .filter(Boolean)
+      .join(' ')
+  );
+
+  const colorTokens = ['den', 'trang', 'be', 'xam', 'ghi', 'nau', 'xanh', 'do', 'hong', 'tieu dam', 'tieu nhat'];
+  const typeTokens = [
+    ['quan dai', ['quan dai', 'kaki', 'cargo', 'qn']],
+    ['quan short', ['quan short', 'short', 'quan dui', 'qg']],
+    ['ao phong', ['ao phong', 't-shirt', 'tshirt', 'ao thun', 'ap']],
+    ['ao dai tay', ['dai tay', 'long tee', 'lt']],
+    ['sweater', ['sweater', 'ao ni', 'nw']],
+    ['hoodie', ['hoodie', 'hd']],
+  ];
+
+  const mentionedColors = colorTokens.filter((c) => new RegExp(`\\b${c}\\b`).test(hintNorm));
+  const mentionedTypes = typeTokens.filter(([, keys]) => keys.some((k) => hintNorm.includes(k)));
+
+  if (mentionedColors.length > 0 || mentionedTypes.length > 0) {
+    const scored = activeOrders.map((o) => {
+      let score = 0;
+      const varNorm = stripDiacritics(o.variant || '');
+      const titleNorm = stripDiacritics(`${o.productTitle || ''} ${o.variant || ''}`);
+      for (const c of mentionedColors) {
+        if (new RegExp(`\\b${c}\\b`).test(varNorm)) score += 3;
+      }
+      for (const [, keys] of mentionedTypes) {
+        if (keys.some((k) => titleNorm.includes(k))) score += 2;
+      }
+      return { order: o, score };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    if (scored[0].score >= 2 && (scored.length === 1 || scored[0].score > scored[1].score)) {
+      return { matched: true, order: scored[0].order, reason: 'item_match' };
+    }
+  }
+
+  return { matched: false, needsOrderId: true, candidates: activeOrders };
+}
+
+/**
+ * Extracts structured details (orderId, status, itemSpec, size, color) from orderContext or a resolved order.
+ * @param {string} orderContext
+ * @param {object} [preferredOrder]
  * @returns {{ orderId: string, status: string, itemSpec: string, size: string, color: string }}
  */
-export function extractOrderDetails(orderContext = '') {
+export function extractOrderDetails(orderContext = '', preferredOrder = null) {
+  if (preferredOrder && typeof preferredOrder === 'object') {
+    const combinedSpec = [preferredOrder.productTitle, preferredOrder.variant].filter(Boolean).join(' | ');
+    const sizeMatch = combinedSpec.match(/(?:size|sz|kích cỡ)\s*[:\-]?\s*(s|m|l|xl|2xl|xxl|\d{2})/i)
+      || combinedSpec.match(/,\s*(s|m|l|xl|2xl|xxl)\b/i);
+    const colorMatch = combinedSpec.match(/(?:màu|color|phân loại)\s*[:\-]?\s*([A-Za-zÀ-ỹ0-9\s]+?)(?:,|;|\||$)/i);
+    return {
+      orderId: preferredOrder.orderId || '',
+      status: preferredOrder.status || '',
+      itemSpec: combinedSpec,
+      size: sizeMatch ? sizeMatch[1].toUpperCase() : '',
+      color: colorMatch ? colorMatch[1].trim() : '',
+    };
+  }
   if (!orderContext || typeof orderContext !== 'string') {
     return { orderId: '', status: '', itemSpec: '', size: '', color: '' };
   }

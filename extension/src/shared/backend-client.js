@@ -3,7 +3,7 @@
  * Connects the Chrome Extension to the local/self-hosted Backend Server (SQLite + Web Admin).
  */
 
-const DEFAULT_TIMEOUT_MS = 8000;
+const DEFAULT_TIMEOUT_MS = 25000;
 
 function normalizeBaseUrl(url) {
   return String(url || '').trim().replace(/\/+$/, '');
@@ -15,7 +15,7 @@ function isValidBackendUrl(url) {
 
 async function requestJson(fetchFn, url, options = {}, apiKey = '') {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(new Error('Quá thời gian chờ phản hồi từ server (25s).')), DEFAULT_TIMEOUT_MS);
   try {
     const headers = {
       'Content-Type': 'application/json',
@@ -28,6 +28,11 @@ async function requestJson(fetchFn, url, options = {}, apiKey = '') {
       throw new Error(data?.error || `HTTP ${res.status}`);
     }
     return data;
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Quá thời gian chờ phản hồi từ server (25s).');
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }

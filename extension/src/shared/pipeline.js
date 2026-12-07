@@ -9,9 +9,12 @@ import { searchKnowledgeBase } from './local-kb.js';
 import { adviseSize } from './size-advisor.js';
 import {
   adviseOrderStatus,
+  daysSinceOrder,
   extractOrderDetails,
+  hasActiveOrCompletedRefund,
   isDeliveryQuery,
   isExchangeOrderInChat,
+  resolveTargetOrder,
 } from './order-advisor.js';
 import { adviseJtOrder } from './jt-advisor.js';
 import { enforceChannelPolicy } from './policy-guard.js';
@@ -271,8 +274,17 @@ export function selectProductImagesForReply({
 }
 
 export function extractExchangeFromConversation(conv = {}) {
-  const orderDetails = extractOrderDetails(conv.orderContext || '');
   const messages = Array.isArray(conv.messages) ? conv.messages : [];
+  const targetRes = resolveTargetOrder({
+    orders: conv.orders || [],
+    orderContext: conv.orderContext || '',
+    messages,
+    lastCustomerMessage: conv.lastCustomerMessage || '',
+  });
+  const orderDetails = extractOrderDetails(
+    conv.orderContext || '',
+    targetRes.matched ? targetRes.order : null
+  );
   let targetSize = '';
 
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -344,9 +356,88 @@ export async function runConversationPipeline({
   const matchInputText =
     trailingCustomerMsgs.length > 1 ? trailingCustomerMsgs.join(' ') : lastCustomerMessage;
 
-  const orderDetails = extractOrderDetails(orderContext);
+  const orders = Array.isArray(payload?.orders) ? payload.orders : [];
+  const initialTargetRes = resolveTargetOrder({
+    orders,
+    orderContext,
+    messages,
+    lastCustomerMessage,
+  });
+  const orderDetails = extractOrderDetails(
+    orderContext,
+    initialTargetRes.matched ? initialTargetRes.order : null
+  );
   const effectiveCustomerId = customerId || conversationId || '';
   const historyState = getConversationHistoryState(messages);
+
+  function checkExchangeOrderEligibility(detectedItem = '') {
+    const res = resolveTargetOrder({
+      orders,
+      orderContext,
+      messages,
+      lastCustomerMessage,
+      detectedItem,
+    });
+    if (res.needsOrderId) {
+      const alreadyAskedOrderId = messages
+        .slice(0, -1)
+        .some((m) => m?.sender === 'shop' && /(mã đơn hàng|order id)/i.test(m.text || ''));
+      if (alreadyAskedOrderId) {
+        return {
+          stopResponse: {
+            action: 'handoff',
+            reason: 'Khách có nhiều đơn hàng và chưa xác định rõ mã đơn cần đổi, cần nhân viên kiểm tra trực tiếp',
+          },
+        };
+      }
+      const replyText =
+        'Dạ do mình có nhiều đơn hàng tại shop, bạn gửi giúp shop mã đơn hàng (Order ID) hoặc thẻ đơn bạn muốn đổi để shop kiểm tra đúng đơn hỗ trợ mình nhé ạ!';
+      return {
+        stopResponse: buildSafeReplyResponse(
+          {
+            action: 'reply',
+            source: 'rule',
+            ruleName: 'Policy: Hỏi mã đơn hàng cần đổi',
+            replyText,
+            conversationId,
+            messageHash,
+            logEntry: {
+              type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+              source: 'Policy: Hỏi mã đơn hàng cần đổi',
+              conversationId,
+              customerName,
+              customerMessage: lastCustomerMessage || '[Hình ảnh]',
+              replyText,
+            },
+          },
+          lastCustomerMessage,
+          channel
+        ),
+      };
+    }
+    if (res.matched && res.order) {
+      const ord = res.order;
+      if (hasActiveOrCompletedRefund(ord.refundStatus)) {
+        return {
+          stopResponse: {
+            action: 'handoff',
+            reason: `Đơn #${ord.orderId || '?'} đã có lịch sử Trả hàng/hoàn tiền ("${ord.refundStatus}"), cần nhân viên kiểm tra trước khi đổi.`,
+          },
+        };
+      }
+      const days = daysSinceOrder(ord.orderDate);
+      if (days !== null && days > 15 && /đã giao|đã hoàn thành/i.test(ord.status || '')) {
+        return {
+          stopResponse: {
+            action: 'handoff',
+            reason: `Đơn #${ord.orderId || '?'} đặt ngày ${ord.orderDate} (cách đây ${days} ngày — ngày đặt hàng). Cần nhân viên kiểm tra ngày giao thực tế trong Chi tiết kho vận xem còn hạn đổi 15 ngày không.`,
+          },
+        };
+      }
+      return { order: ord };
+    }
+    return { order: null };
+  }
 
   // 0.1 Meta Fanpage: capture new order or exchange order into Google Sheet when phone + address are provided
   if (channel === 'meta' && typeof syncOrderToSheet === 'function' && !isDeliveryQuery(lastCustomerMessage)) {
@@ -427,12 +518,14 @@ export async function runConversationPipeline({
       Boolean(settings.useGeminiFallback && settings.geminiApiKey) &&
       typeof verifyTagPhoto === 'function';
 
+    let detectedItemFromPhoto = '';
     if (shouldVerifyTag) {
       const tagCheck = await verifyTagPhoto({
         apiKey: settings.geminiApiKey,
         model: settings.geminiModel,
         imageUrls,
       }).catch(() => ({ hasTag: 'skipped', reason: 'error' }));
+      detectedItemFromPhoto = tagCheck?.detectedItem || '';
 
       if (tagCheck?.hasTag === 'no') {
         return buildSafeReplyResponse(
@@ -467,6 +560,14 @@ export async function runConversationPipeline({
       }
     }
 
+    const eligibility = checkExchangeOrderEligibility(detectedItemFromPhoto);
+    if (eligibility.stopResponse) {
+      return eligibility.stopResponse;
+    }
+    const resolvedOrderDetails = eligibility.order
+      ? extractOrderDetails(orderContext, eligibility.order)
+      : orderDetails;
+
     if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && typeof syncOrderToSheet === 'function') {
       const sizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
       const targetSize = exchangeFollowup.resolvedSize || (sizeMatch ? sizeMatch[1].toUpperCase() : '');
@@ -486,10 +587,10 @@ export async function runConversationPipeline({
         customerName,
         phone,
         address,
-        platformOrderId: orderDetails.orderId,
-        itemSpec: [orderDetails.itemSpec, targetSize ? `Đổi sang size ${targetSize}` : ''].filter(Boolean).join(' | '),
+        platformOrderId: resolvedOrderDetails.orderId,
+        itemSpec: [resolvedOrderDetails.itemSpec, targetSize ? `Đổi sang size ${targetSize}` : ''].filter(Boolean).join(' | '),
         note: lastCustomerMessage,
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return buildSafeReplyResponse(
@@ -679,6 +780,12 @@ export async function runConversationPipeline({
     }
   }
   if (ruleResult.matched) {
+    if (ruleResult.rule.id === 'rule-exchange-size' && channel === 'tiktok') {
+      const eligibility = checkExchangeOrderEligibility();
+      if (eligibility.stopResponse) {
+        return eligibility.stopResponse;
+      }
+    }
     let replyText = ruleResult.reply;
     if (ruleResult.rule.id === 'rule-defect-wrong-item' && hasTrailingMedia) {
       replyText =
@@ -723,6 +830,10 @@ export async function runConversationPipeline({
       (/(muốn đổi|cần đổi|đổi giúp|đổi lại)/i.test(matchInputText) &&
         /(size|sz|sai|xl|xxl|to|nhỏ|rộng|chật|ngắn|dài)/i.test(matchInputText)))
   ) {
+    const eligibility = checkExchangeOrderEligibility();
+    if (eligibility.stopResponse) {
+      return eligibility.stopResponse;
+    }
     const replyText =
       'Sản phẩm được đổi/trả trong vòng 15 ngày tính từ ngày nhận hàng, sản phẩm cần còn nguyên tình trạng ban đầu, chưa qua sử dụng, chưa giặt tẩy, chưa chỉnh sửa và còn đầy đủ tem/tag/phụ kiện nếu có (lưu ý đổi size theo nhu cầu có thu phí ship ạ). Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác ạ.';
     return buildSafeReplyResponse(
@@ -807,15 +918,15 @@ export async function runConversationPipeline({
     const effectiveSettings =
       channel === 'meta' && (settings.metaConsultationFlow || settings.metaProductCatalog)
         ? {
-            ...settings,
-            shopFaq: [
-              settings.metaConsultationFlow ? `=== QUY TRÌNH TƯ VẤN META ===\n${settings.metaConsultationFlow}` : '',
-              settings.metaProductCatalog ? `=== DANH MỤC SẢN PHẨM META ===\n${settings.metaProductCatalog}` : '',
-              settings.shopFaq || '',
-            ]
-              .filter(Boolean)
-              .join('\n\n'),
-          }
+          ...settings,
+          shopFaq: [
+            settings.metaConsultationFlow ? `=== QUY TRÌNH TƯ VẤN META ===\n${settings.metaConsultationFlow}` : '',
+            settings.metaProductCatalog ? `=== DANH MỤC SẢN PHẨM META ===\n${settings.metaProductCatalog}` : '',
+            settings.shopFaq || '',
+          ]
+            .filter(Boolean)
+            .join('\n\n'),
+        }
         : settings;
 
     const aiResult = await generateAiReply({
@@ -859,13 +970,13 @@ export async function runConversationPipeline({
     const imageUrlsToAttach =
       channel === 'meta'
         ? selectProductImagesForReply({
-            syncedProducts,
-            productContext,
-            orderContext,
-            messages,
-            lastCustomerMessage,
-            replyText: safeRes.replyText,
-          })
+          syncedProducts,
+          productContext,
+          orderContext,
+          messages,
+          lastCustomerMessage,
+          replyText: safeRes.replyText,
+        })
         : [];
     return imageUrlsToAttach.length > 0 ? { ...safeRes, imageUrlsToAttach } : safeRes;
   } catch (err) {

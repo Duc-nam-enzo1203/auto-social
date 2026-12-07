@@ -346,6 +346,13 @@
         </div>
 
         <label>
+          <span>Nơi lên đơn từ Extension</span>
+          <select id="orderSyncTarget">
+            <option value="sheet_first">Lên Google Sheet trước (kiểm tra xong mới đồng bộ về Dashboard)</option>
+            <option value="dashboard">Lên thẳng Dashboard (tự đồng bộ Sheet theo cài đặt Dashboard)</option>
+          </select>
+        </label>
+        <label>
           <span>Google Apps Script Web App URL</span>
           <input type="url" id="googleSheetUrl" placeholder="https://script.google.com/macros/s/.../exec" />
         </label>

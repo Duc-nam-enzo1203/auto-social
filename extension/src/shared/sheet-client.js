@@ -3,7 +3,14 @@
  * Supports connection ping, duplicate check, and appending new/exchange orders.
  */
 
-const DEFAULT_TIMEOUT_MS = 10000;
+const DEFAULT_TIMEOUT_MS = 20000;
+
+function formatLocalDateInput(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 function isValidWebAppUrl(url) {
   return typeof url === 'string' && /^https:\/\/script\.google(?:usercontent)?\.com\//.test(url.trim());
@@ -11,7 +18,7 @@ function isValidWebAppUrl(url) {
 
 async function fetchWithTimeout(fetchFn, url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(new Error('Quá thời gian chờ Google Sheet (20s).')), timeoutMs);
   try {
     const res = await fetchFn(url, {
       ...options,
@@ -22,6 +29,11 @@ async function fetchWithTimeout(fetchFn, url, options = {}, timeoutMs = DEFAULT_
       throw new Error(`HTTP ${res.status}`);
     }
     return await res.json();
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Quá thời gian chờ Google Sheet (20s).');
+    }
+    throw err;
   } finally {
     clearTimeout(timer);
   }
@@ -97,19 +109,35 @@ export async function appendOrderToSheet(webAppUrl, orderRow = {}, fetchFn = fet
     return { ok: false, error: 'missing_or_invalid_sheet_url' };
   }
   try {
+    const rawName = String(orderRow.customerName || '').trim();
+    const isExchange = /đổi/i.test(String(orderRow.orderType || 'Đơn đổi'));
+    const isShopFault = orderRow.exchangeType === 'shop_fault';
+    const formattedName =
+      isExchange && rawName && !/^DT/i.test(rawName)
+        ? `${isShopFault ? 'DT0' : 'DT20'} - ${rawName}`
+        : rawName;
+    const defaultStatus = isExchange
+      ? isShopFault
+        ? 'ĐƠN ĐỔI LỖI SHOP - KHÔNG THU PHÍ'
+        : 'ĐƠN GIAO HÀNG 1 PHẦN VUI LÒNG GỌI LẠI SHOP'
+      : 'Chờ xử lý';
+    const defaultCod = isExchange ? (isShopFault ? 0 : 20000) : orderRow.cod ?? '';
+
     const payload = {
       action: 'appendOrder',
-      date: orderRow.date || new Date().toISOString().slice(0, 10),
+      date: orderRow.date || formatLocalDateInput(),
       channel: orderRow.channel || '',
       orderType: orderRow.orderType || 'Đơn đổi',
       customerId: String(orderRow.customerId || '').trim(),
-      customerName: String(orderRow.customerName || '').trim(),
+      customerName: formattedName,
       phone: String(orderRow.phone || '').trim(),
       address: String(orderRow.address || '').trim(),
       platformOrderId: String(orderRow.platformOrderId || '').trim(),
       itemSpec: String(orderRow.itemSpec || '').trim(),
       note: String(orderRow.note || '').trim(),
-      status: orderRow.status || 'Chờ xử lý',
+      status: orderRow.status || defaultStatus,
+      cod: orderRow.cod !== undefined ? orderRow.cod : defaultCod,
+      deposit: orderRow.deposit !== undefined ? orderRow.deposit : '',
       allowDuplicate: Boolean(orderRow.allowDuplicate),
     };
 

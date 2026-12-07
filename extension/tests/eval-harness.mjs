@@ -321,6 +321,47 @@ const EVAL_CASES = [
       !/live/i.test(res.replyText),
   },
   {
+    name: 'daudau2795 (nhiều đơn, chưa rõ đơn nào): khách xin đổi size -> hỏi mã đơn hàng (Order ID)',
+    input: {
+      lastCustomerMessage: 'em muốn đổi size ạ',
+      orderContext: [
+        'Đơn #587534841671223102 | Trạng thái: Đã giao hàng | Ngày: 03/12/2026 02:21:29 | SP: Quần Dài Nam Đen Loca Brand | Phân loại: Màu Be, M | Hoàn tiền: Không có lịch sử',
+        'Đơn #586859286445393726 | Trạng thái: Đã hoàn thành | Ngày: 29/10/2026 23:26:19 | SP: Quần Dài Nam Đen Loca Brand | Phân loại: Màu Đen, L | Hoàn tiền: Không có lịch sử',
+      ].join('\n'),
+    },
+    check: (res) => res.action === 'reply' && /mã đơn hàng/i.test(res.replyText),
+  },
+  {
+    name: 'daudau2795 (đơn cũ > 15 ngày): khách gửi mã #586859286445393726 (29/10/2026) -> Handoff kiểm tra ngày giao thực tế',
+    input: {
+      lastCustomerMessage: 'đơn #586859286445393726 size XL ạ',
+      orderContext: [
+        'Đơn #587534841671223102 | Trạng thái: Đã giao hàng | Ngày: 03/12/2026 02:21:29 | SP: Quần Dài Nam Đen Loca Brand | Phân loại: Màu Be, M | Hoàn tiền: Không có lịch sử',
+        'Đơn #586859286445393726 | Trạng thái: Đã hoàn thành | Ngày: 29/10/2026 23:26:19 | SP: Quần Dài Nam Đen Loca Brand | Phân loại: Màu Đen, L | Hoàn tiền: Không có lịch sử',
+      ].join('\n'),
+      messages: [
+        { sender: 'shop', text: 'Mình vui lòng gửi ảnh sản phẩm còn nguyên tem mác để shop hỗ trợ đổi size nha.' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'customer', text: 'đơn #586859286445393726 size XL ạ' },
+      ],
+    },
+    check: (res) => res.action === 'handoff' && /586859286445393726/.test(res.reason) && /15 ngày/i.test(res.reason),
+  },
+  {
+    name: 'Đơn đã có Yêu cầu hoàn tiền đã hoàn tất -> Handoff nhân viên kiểm tra',
+    input: {
+      lastCustomerMessage: 'đơn #586859519042488126 đổi sang size M ạ',
+      orderContext:
+        'Đơn #586859519042488126 | Trạng thái: Đã hoàn thành | Ngày: 03/12/2026 23:45:50 | SP: Áo Phông AP1 | Phân loại: Màu Đen, L | Hoàn tiền: Yêu cầu hoàn tiền đã hoàn tất',
+      messages: [
+        { sender: 'shop', text: 'Mình vui lòng gửi ảnh sản phẩm còn nguyên tem mác để shop hỗ trợ đổi size nha.' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'customer', text: 'đơn #586859519042488126 đổi sang size M ạ' },
+      ],
+    },
+    check: (res) => res.action === 'handoff' && /Trả hàng\/hoàn tiền/i.test(res.reason),
+  },
+  {
     name: 'Câu hỏi ngoài kịch bản: "Chất vải này giặt máy có bị ra màu không ạ?" -> đẩy sang AI',
     input: { lastCustomerMessage: 'Chất vải này giặt máy có bị ra màu không ạ?' },
     check: (res) => res.action === 'skip' && res.reason === 'no_rule_and_no_ai',

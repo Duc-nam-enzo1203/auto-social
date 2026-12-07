@@ -455,11 +455,13 @@ export async function verifyTagPhotoWithGemini({
 
   const promptText = [
     'Bạn là nhân viên kiểm tra điều kiện đổi hàng của shop thời trang Dream Tears.',
-    'Hãy quan sát kỹ hình ảnh khách hàng gửi và trả lời: Sản phẩm trong ảnh có nhìn thấy rõ TEM MÁC / TAG GIẤY TREO hoặc TEM VẢI CỔ ÁO / SƯỜN ÁO còn nguyên vẹn gắn trên sản phẩm hay không?',
+    'Hãy quan sát kỹ hình ảnh khách hàng gửi và trả lời:',
+    '1. Sản phẩm trong ảnh có nhìn thấy rõ TEM MÁC / TAG GIẤY TREO hoặc TEM VẢI CỔ ÁO / SƯỜN ÁO còn nguyên vẹn gắn trên sản phẩm hay không?',
     '- Trả về "yes" nếu thấy rõ tag giấy treo hoặc tem vải/nhãn mác gắn trên áo/quần.',
     '- Trả về "no" nếu ảnh chỉ chụp mặt áo/quần gấp lại không thấy tem mác, ảnh màn hình đơn hàng, hoặc không có tem mác.',
     '- Trả về "unclear" nếu ảnh quá mờ, tối, chụp quá xa không thể xác định được có tem mác hay không.',
-    'Chỉ trả về JSON hợp lệ theo schema: {"hasTag":"yes|no|unclear","reason":"mô tả ngắn gọn bằng tiếng Việt"}',
+    '2. Mô tả ngắn gọn loại sản phẩm và màu sắc nhìn thấy trong ảnh (ví dụ: "quần dài màu đen", "quần màu be", "áo phông màu trắng", hoặc "" nếu là ảnh màn hình/không rõ).',
+    'Chỉ trả về JSON hợp lệ theo schema: {"hasTag":"yes|no|unclear","detectedItem":"mô tả ngắn sản phẩm + màu","reason":"mô tả ngắn gọn bằng tiếng Việt"}',
   ].join('\n');
 
   const body = {

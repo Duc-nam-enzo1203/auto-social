@@ -118,6 +118,7 @@ async function loadSettingsUI() {
   // Timing & Integrations
   $('backendUrl').value = s.backendUrl || '';
   $('backendApiKey').value = s.backendApiKey || '';
+  if ($('orderSyncTarget')) $('orderSyncTarget').value = s.orderSyncTarget || 'sheet_first';
   $('googleSheetUrl').value = s.googleSheetUrl || '';
   $('jtCacheMinutes').value = s.jtCacheMinutes ?? 5;
   $('metaConsultationFlow').value = s.metaConsultationFlow || '';
@@ -505,10 +506,23 @@ $('scrapeDreamTearsOsBtn')?.addEventListener('click', async () => {
   }
 });
 
+$('orderSyncTarget')?.addEventListener('change', async () => {
+  const orderSyncTarget = $('orderSyncTarget').value || 'sheet_first';
+  await saveSettings({ orderSyncTarget });
+  const statusEl = $('sheetSaveStatus');
+  if (statusEl) {
+    statusEl.textContent =
+      orderSyncTarget === 'sheet_first'
+        ? '✅ Đã chọn: Lên Google Sheet trước.'
+        : '✅ Đã chọn: Lên thẳng Dashboard.';
+  }
+});
+
 $('saveSheetBtn').addEventListener('click', async () => {
   const googleSheetUrl = $('googleSheetUrl').value.trim();
   const jtCacheMinutes = Math.max(1, Math.min(60, Number($('jtCacheMinutes').value) || 5));
-  await saveSettings({ googleSheetUrl, jtCacheMinutes });
+  const orderSyncTarget = $('orderSyncTarget')?.value || 'sheet_first';
+  await saveSettings({ googleSheetUrl, jtCacheMinutes, orderSyncTarget });
   const statusEl = $('sheetSaveStatus');
   if (!googleSheetUrl) {
     statusEl.textContent = '✅ Đã lưu (chưa cấu hình URL Sheet).';

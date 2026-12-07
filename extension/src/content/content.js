@@ -166,6 +166,7 @@
         force,
         productContext: conv.productContext,
         orderContext: conv.orderContext,
+        orders: conv.orders || [],
       },
     });
 

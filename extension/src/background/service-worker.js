@@ -63,6 +63,26 @@ async function learnFromConversationMessages(messages = []) {
   }
 }
 
+async function dispatchOrderTarget(settings, orderRow) {
+  const mode = settings.orderSyncTarget || 'sheet_first';
+  if (mode === 'sheet_first') {
+    if (!settings.googleSheetUrl) {
+      return {
+        ok: false,
+        error: 'Chưa nhập Google Apps Script Web App URL trong Cài đặt để lên đơn Sheet trước.',
+      };
+    }
+    return await appendOrderToSheet(settings.googleSheetUrl, orderRow);
+  }
+  if (settings.backendUrl) {
+    return await syncOrderToBackend(settings.backendUrl, settings.backendApiKey, orderRow);
+  }
+  if (settings.googleSheetUrl) {
+    return await appendOrderToSheet(settings.googleSheetUrl, orderRow);
+  }
+  return null;
+}
+
 async function handleProcessConversation(payload) {
   const {
     conversationId,
@@ -177,13 +197,7 @@ async function handleProcessConversation(payload) {
           return { ok: false, skipped: true, reason: 'missing_order_info' };
         }
 
-        if (settings.backendUrl) {
-          return await syncOrderToBackend(settings.backendUrl, settings.backendApiKey, enrichedRow);
-        }
-        if (settings.googleSheetUrl) {
-          return await appendOrderToSheet(settings.googleSheetUrl, enrichedRow);
-        }
-        return null;
+        return await dispatchOrderTarget(settings, enrichedRow);
       }
     : null;
 
@@ -407,9 +421,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             break;
           }
 
-          const res = settings.backendUrl
-            ? await syncOrderToBackend(settings.backendUrl, settings.backendApiKey, orderRow)
-            : await appendOrderToSheet(settings.googleSheetUrl, orderRow);
+          const res = await dispatchOrderTarget(settings, orderRow);
           sendResponse({ ...res, orderRow });
           break;
         }

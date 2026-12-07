@@ -94,6 +94,7 @@ export const DEFAULT_SETTINGS = {
   googleSheetUrl: '',
   backendUrl: '',
   backendApiKey: '',
+  orderSyncTarget: 'sheet_first',
   jtCacheMinutes: 5,
   metaConsultationFlow: '',
   metaProductCatalog: '',

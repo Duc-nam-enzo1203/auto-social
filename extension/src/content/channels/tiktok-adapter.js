@@ -398,8 +398,9 @@
 
     const orderListContainer = queryFirst(activeSelectors.orderContext, document);
     let orderContext = '';
+    const orders = [];
     if (orderListContainer) {
-      const orderCards = Array.from(orderListContainer.children || []).slice(0, 4);
+      const orderCards = Array.from(orderListContainer.children || []).slice(0, 10);
       const formattedOrders = [];
       for (const card of orderCards) {
         const raw = (card.innerText || '').trim();
@@ -409,21 +410,62 @@
           .map((l) => l.trim())
           .filter(Boolean);
         const statusLine =
+          (card.querySelector('.M0iSJ7CALEWRuomYrgAu')?.textContent || '').trim() ||
           lines.find((l) =>
             /^(đang chờ lấy hàng|đang chờ vận chuyển|đang trung chuyển|đang giao hàng|đang giao|đã giao hàng|đã giao|đã hoàn thành|đã hủy|chờ xác nhận)/i.test(
               l
             )
-          ) || lines[0] || '';
-        const orderIdLine = lines.find((l) => /^#\d{8,}/.test(l)) || '';
-        const dateLine = lines.find((l) => /^\d{2}\/\d{2}\/\d{4}/.test(l)) || '';
+          ) ||
+          lines[0] ||
+          '';
+        const orderIdLine =
+          (card.querySelector('[data-uid*="handleclickorderid"]')?.textContent || '').trim() ||
+          lines.find((l) => /^#\d{8,}/.test(l)) ||
+          '';
+        const orderId = orderIdLine.replace(/^#/, '').trim();
+        const dateLine =
+          (card.querySelector('.A44gWpLlNDCbGpXn4cEw')?.textContent || '').trim() ||
+          lines.find((l) => /^\d{2}\/\d{2}\/\d{4}/.test(l)) ||
+          '';
         const productLine =
-          lines.find((l) => l.length > 20 && !/^#/.test(l) && l !== statusLine) || '';
+          (card.querySelector('.awkFoYcGZiSVFCy4eGqM')?.textContent || '').trim() ||
+          lines.find((l) => l.length > 20 && !/^#/.test(l) && l !== statusLine) ||
+          '';
+        const variantNodes = Array.from(card.querySelectorAll('.IWpw3cpdse6aza8NXXom')).map((el) =>
+          (el.textContent || '').trim()
+        );
+        const variantLine =
+          variantNodes.find((t) => t && !/₫\s*$/.test(t)) ||
+          lines.find(
+            (l) =>
+              l !== productLine &&
+              l !== statusLine &&
+              (/(?:màu|phân loại|size)/i.test(l) || /,\s*(?:xs|s|m|l|xl|2xl|xxl)\b/i.test(l)) &&
+              !/₫\s*$/.test(l)
+          ) ||
+          '';
+        const refundIdx = lines.findIndex((l) => /^Trả hàng\/hoàn tiền$/i.test(l));
+        const refundStatus =
+          (card.querySelector('.WSIPkQk4W0b0meGtoVAy, .DxaBS4Ckbnj91QF7nE0N')?.textContent || '').trim() ||
+          (refundIdx >= 0 && lines[refundIdx + 1] ? lines[refundIdx + 1] : '');
+
+        orders.push({
+          orderId,
+          status: statusLine,
+          orderDate: dateLine,
+          productTitle: productLine,
+          variant: variantLine,
+          refundStatus,
+        });
+
         formattedOrders.push(
           [
-            orderIdLine ? `Đơn ${orderIdLine}` : 'Đơn hàng',
+            orderId ? `Đơn #${orderId}` : 'Đơn hàng',
             statusLine ? `Trạng thái: ${statusLine}` : '',
             dateLine ? `Ngày: ${dateLine}` : '',
             productLine ? `SP: ${productLine}` : '',
+            variantLine ? `Phân loại: ${variantLine}` : '',
+            refundStatus ? `Hoàn tiền: ${refundStatus}` : '',
           ]
             .filter(Boolean)
             .join(' | ')
@@ -432,7 +474,7 @@
       orderContext =
         formattedOrders.length > 0
           ? formattedOrders.join('\n')
-          : orderListContainer.innerText.replace(/\s+/g, ' ').trim().slice(0, 1000);
+          : orderListContainer.innerText.replace(/\s+/g, ' ').trim().slice(0, 1500);
     }
 
     // Derive stable conversationId from URL, DOM attribute, or customerName + first message seed
@@ -498,6 +540,7 @@
       isUnreplied,
       productContext,
       orderContext,
+      orders,
       variants: {
         sizes: variantSizes,
         colors: variantColors,
