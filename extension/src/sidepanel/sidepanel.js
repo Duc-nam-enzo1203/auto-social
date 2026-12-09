@@ -122,6 +122,7 @@ async function loadSettingsUI() {
   if ($('orderSyncTarget')) $('orderSyncTarget').value = s.orderSyncTarget || 'sheet_first';
   $('googleSheetUrl').value = s.googleSheetUrl || '';
   if ($('reviewSheetUrl')) $('reviewSheetUrl').value = s.reviewSheetUrl || '';
+  if ($('reviewCaptureScope')) $('reviewCaptureScope').value = s.reviewCaptureScope || 'pending_all';
   $('jtCacheMinutes').value = s.jtCacheMinutes ?? 5;
   $('metaConsultationFlow').value = s.metaConsultationFlow || '';
   $('metaProductCatalog').value = s.metaProductCatalog || '';
@@ -1009,6 +1010,8 @@ $('sendSingleReviewBtn')?.addEventListener('click', async () => {
     } else {
       if (statusEl) statusEl.textContent = `💡 Đã điền tin nhắn vào khung chat cho ${res.customerName || orderId}. Kiểm tra và bấm Gửi!`;
     }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `❌ Lỗi: ${err?.message || err}`;
   } finally {
     btn.disabled = false;
   }
@@ -1034,10 +1037,21 @@ $('runReviewsBatchBtn')?.addEventListener('click', async () => {
       if (statusEl) statusEl.textContent = `❌ ${res?.error || 'Lỗi chạy hàng loạt.'}`;
     } else {
       const doneText = res.cancelled ? '⏹️ Đã dừng' : '✅ Hoàn tất';
+      const failedItems = (res.results || []).filter((x) => !x.ok);
       if (statusEl) {
         statusEl.textContent = `${doneText}: ${res.sent} đã gửi, ${res.filled} đã điền, ${res.skipped} bỏ qua, ${res.failed} lỗi.`;
       }
-      if (mode === 'auto') {
+      if ($('reviewListPreview') && failedItems.length > 0) {
+        $('reviewListPreview').innerHTML =
+          `<div style="font-weight:700;color:#f87171;margin-bottom:4px;">❌ Chi tiết ${failedItems.length} đơn lỗi:</div>` +
+          failedItems
+            .map(
+              (f) =>
+                `<div class="log-item" style="margin-bottom:4px;"><strong>#${escapeHtml(f.orderId || '?')}</strong>: <span class="hint-text">${escapeHtml(f.error || 'Lỗi không xác định')}</span></div>`
+            )
+            .join('');
+      }
+      if (mode === 'auto' && failedItems.length === 0) {
         const processedIds = new Set(
           (res.results || []).filter((x) => x.ok && (x.sent || x.skipped)).map((x) => x.orderId)
         );
@@ -1052,14 +1066,160 @@ $('runReviewsBatchBtn')?.addEventListener('click', async () => {
 });
 
 $('stopReviewsBatchBtn')?.addEventListener('click', async () => {
-  await chrome.runtime.sendMessage({ type: 'STOP_BATCH_REVIEWS' }).catch(() => {});
+  await chrome.runtime.sendMessage({ type: 'STOP_BATCH_REVIEWS' }).catch(() => { });
   if ($('reviewOutreachStatus')) $('reviewOutreachStatus').textContent = '⏳ Đang dừng sau đơn hiện tại...';
+});
+
+function renderReviewRepliesAlert(items = []) {
+  const box = $('reviewRepliesAlertBox');
+  if (!box) return;
+  if (!Array.isArray(items) || items.length === 0) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  box.style.display = 'block';
+  box.innerHTML =
+    `<div style="font-weight:700;margin-bottom:6px;color:#38bdf8;">🔔 Khách đánh giá đã phản hồi (${items.length}):</div>` +
+    items
+      .map(
+        (it) =>
+          `<div class="log-item" style="margin-bottom:4px;"><strong>${escapeHtml(it.customerName || 'Khách')}</strong> · #${escapeHtml(it.orderId)}<br><span class="hint-text">${escapeHtml(it.lastCustomerReply || '(Đã nhắn lại)')}</span></div>`
+      )
+      .join('');
+}
+
+$('checkReviewRepliesBtn')?.addEventListener('click', async () => {
+  const btn = $('checkReviewRepliesBtn');
+  const statusEl = $('reviewOutreachStatus');
+  btn.disabled = true;
+  if (statusEl) statusEl.textContent = '⏳ Đang kiểm tra phản hồi các đơn "Đã nhắn khách"...';
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'CHECK_REVIEW_REPLIES' });
+    if (!res?.ok) {
+      if (statusEl) statusEl.textContent = `❌ ${res?.error || 'Không kiểm tra được phản hồi.'}`;
+      return;
+    }
+    renderReviewRepliesAlert(res.repliedList || []);
+    if (statusEl) {
+      statusEl.textContent = `✅ Kiểm tra ${res.totalChecked} đơn: ${(res.repliedList || []).length} khách đã phản hồi · ${res.markedNoReply} đơn quá 24h → "Khách không phản hồi" · ${res.waiting} đang chờ.`;
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `❌ Lỗi: ${err?.message || err}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('reviewCaptureScope')?.addEventListener('change', async () => {
+  const reviewCaptureScope = $('reviewCaptureScope')?.value || 'pending_all';
+  await saveSettings({ reviewCaptureScope });
+});
+
+$('captureReviewScreenshotsBtn')?.addEventListener('click', async () => {
+  const btn = $('captureReviewScreenshotsBtn');
+  const statusEl = $('reviewOutreachStatus');
+  btn.disabled = true;
+
+  try {
+    const manualIds = parseManualOrderIds($('manualReviewOrderIds')?.value || '');
+    let targetOrderIds = manualIds;
+    const scope = $('reviewCaptureScope')?.value || 'pending_all';
+
+    if (targetOrderIds.length === 0) {
+      const s = await getSettings();
+      if (s.reviewSheetUrl) {
+        if (statusEl) statusEl.textContent = '⏳ Đang lấy danh sách mã đơn từ Sheet Đánh giá...';
+        const listRes = await chrome.runtime.sendMessage({
+          type: 'FETCH_PENDING_REVIEWS',
+          payload: { url: s.reviewSheetUrl, includeDone: true },
+        });
+        if (!listRes?.ok) {
+          if (statusEl) statusEl.textContent = `❌ ${listRes?.error || 'Không tải được danh sách từ Sheet.'}`;
+          return;
+        }
+        if (Array.isArray(listRes.reviews)) {
+          const seenIds = new Set();
+          targetOrderIds = listRes.reviews
+            .filter((r) => {
+              const id = String(r.orderId || '').replace(/^#/, '').trim();
+              if (!id || seenIds.has(id)) return false;
+              const hasShotAlready = /📸|drive\.google\.com/i.test(String(r.note || ''));
+              if (hasShotAlready) return false;
+
+              if (scope === 'report_only') {
+                const isReport =
+                  /^\[BÁO CÁO/i.test(String(r.suggestedMessage || '').trim()) ||
+                  /báo cáo gỡ/i.test(String(r.todo || '').trim());
+                if (!isReport) return false;
+              } else if (scope === 'pending_all') {
+                const resText = String(r.result || '').trim();
+                const isPending = !resText || /^chưa làm$/i.test(resText);
+                if (!isPending) return false;
+              }
+              // scope === 'entire_sheet': include all non-duplicate rows without screenshot yet
+              seenIds.add(id);
+              return true;
+            })
+            .map((r) => String(r.orderId || '').replace(/^#/, '').trim());
+        }
+        if (targetOrderIds.length === 0) {
+          if (statusEl) {
+            statusEl.textContent =
+              '✅ Tất cả đơn theo phạm vi đã chọn trên Sheet đều đã có ảnh (hoặc không có đơn phù hợp).';
+          }
+          return;
+        }
+      }
+      if (targetOrderIds.length === 0 && pendingReviewRows.length > 0 && scope === 'pending_all') {
+        targetOrderIds = [...new Set(pendingReviewRows.map((r) => r.orderId).filter(Boolean))];
+      }
+    }
+
+    if (statusEl) {
+      statusEl.textContent =
+        targetOrderIds.length > 0
+          ? `⏳ Bắt đầu tìm & chụp ${targetOrderIds.length} mã đơn từ Sheet...`
+          : '⏳ Đang chụp & cắt ảnh đánh giá 1–2 sao trên trang...';
+    }
+
+    const res = await chrome.runtime.sendMessage({
+      type: 'CAPTURE_REVIEW_SCREENSHOTS',
+      payload: { targetOrderIds, maxStars: 2 },
+    });
+    if (!res?.ok) {
+      if (statusEl) statusEl.textContent = `❌ ${res?.error || 'Không chụp được ảnh đánh giá.'}`;
+      return;
+    }
+    if (statusEl) {
+      statusEl.textContent = `✅ Đã chụp ${res.downloaded}/${res.total} ảnh (lưu Downloads/AutoSocial-DanhGia/) · Cập nhật cột Ghi chú Sheet: ${res.sheetUpdated} đơn${res.failed ? ` · Lỗi: ${res.failed}` : ''}.`;
+    }
+    const failedItems = (res.details || []).filter((d) => !d.ok);
+    if ($('reviewListPreview') && failedItems.length > 0) {
+      $('reviewListPreview').innerHTML =
+        `<div style="font-weight:700;color:#f87171;margin-bottom:4px;">❌ Chi tiết ${failedItems.length} lỗi chụp ảnh:</div>` +
+        failedItems
+          .map(
+            (f) =>
+              `<div class="log-item" style="margin-bottom:4px;"><strong>#${escapeHtml(f.orderId || '?')}</strong>: <span class="hint-text">${escapeHtml(f.error || 'Lỗi không xác định')}</span></div>`
+          )
+          .join('');
+    }
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `❌ Lỗi: ${err?.message || err}`;
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 chrome.runtime.onMessage.addListener((message) => {
   if (message?.type === 'REVIEW_BATCH_PROGRESS' && $('reviewOutreachStatus')) {
     const { current, total, orderId } = message.payload || {};
     $('reviewOutreachStatus').textContent = `⏳ Đang xử lý ${current}/${total}: đơn #${orderId}...`;
+  }
+  if (message?.type === 'REVIEW_CAPTURE_PROGRESS' && $('reviewOutreachStatus')) {
+    const { current, total, orderId } = message.payload || {};
+    $('reviewOutreachStatus').textContent = `📸 Đang chụp ảnh ${current}/${total}: đơn #${orderId}...`;
   }
 });
 
@@ -1070,4 +1230,8 @@ chrome.runtime.onMessage.addListener((message) => {
   await renderLogs();
   await renderLearnedCount();
   await renderCopilotStats();
+  const stored = await chrome.storage.local.get('reviewRepliesAlert').catch(() => ({}));
+  if (Array.isArray(stored?.reviewRepliesAlert)) {
+    renderReviewRepliesAlert(stored.reviewRepliesAlert);
+  }
 })();

@@ -65,7 +65,13 @@
   }
 
   function isContextInvalidatedError(err) {
-    return String(err?.message || err || '').includes('Extension context invalidated');
+    if (!chrome?.runtime?.id) return true;
+    const msg = String(err?.message || err || '');
+    return (
+      msg.includes('Extension context invalidated') ||
+      msg.includes("reading 'sendMessage'") ||
+      msg.includes("reading 'get'")
+    );
   }
 
   function handleInvalidatedContext() {
@@ -284,6 +290,10 @@
   }
 
   async function scanCycle(force = false) {
+    if (!chrome?.runtime?.id) {
+      handleInvalidatedContext();
+      return;
+    }
     if (isProcessing) return;
     if (!settings.enabled) {
       // Passive style learning even when AutoTik auto-reply is turned OFF
@@ -548,9 +558,29 @@
                 }
               }
 
-              const fillRes = domAdapter.fillChatInput(String(replyText).trim());
+              if (domAdapter.getChatInputValue().trim().length > 0) {
+                showToast(`⏭️ Ô chat của ${conv.customerName} đang có nội dung nháp, không ghi đè.`, false);
+                sendResponse({
+                  ok: true,
+                  skipped: true,
+                  reason: 'draft_exists',
+                  customerName: conv.customerName,
+                  conversationId: conv.conversationId,
+                });
+                return;
+              }
+
+              let fillRes = domAdapter.fillChatInput(String(replyText).trim());
+              for (let w = 0; w < 12 && !fillRes?.ok; w++) {
+                await sleep(500);
+                fillRes = domAdapter.fillChatInput(String(replyText).trim());
+              }
               if (!fillRes?.ok) {
-                sendResponse({ ok: false, error: fillRes?.error || 'Không điền được vào ô chat.' });
+                const bodyTxt = document.body?.innerText || '';
+                const hint = /không thể gửi tin nhắn|quá hạn|đã đóng/i.test(bodyTxt)
+                  ? 'TikTok không cho phép nhắn tin đơn này (quá hạn/đã đóng).'
+                  : fillRes?.error || 'Không điền được vào ô chat.';
+                sendResponse({ ok: false, error: hint });
                 return;
               }
 
@@ -577,6 +607,51 @@
                 ok: true,
                 sent: false,
                 filled: true,
+                customerName: conv.customerName,
+                conversationId: conv.conversationId,
+              });
+            })().catch((err) => sendResponse({ ok: false, error: err?.message || String(err) }));
+            return true;
+          }
+          if (msg?.type === 'TIKTOK_CHECK_REVIEW_REPLY') {
+            (async () => {
+              let conv = null;
+              for (let i = 0; i < 16; i++) {
+                conv = domAdapter.getActiveConversation();
+                if (conv && conv.conversationId) break;
+                await sleep(500);
+              }
+              if (!conv) {
+                sendResponse({ ok: false, error: 'Không đọc được khung chat khách hàng.' });
+                return;
+              }
+              const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+              let outreachIdx = -1;
+              for (let i = msgs.length - 1; i >= 0; i--) {
+                if (
+                  msgs[i]?.sender === 'shop' &&
+                  /(đánh giá|chỗ nào chưa ưng|chưa hài lòng|cập nhật lại đánh giá|cân nhắc cập nhật)/i.test(
+                    msgs[i].text || ''
+                  )
+                ) {
+                  outreachIdx = i;
+                  break;
+                }
+              }
+              const customerMsgsAfter =
+                outreachIdx >= 0
+                  ? msgs.slice(outreachIdx + 1).filter((m) => m?.sender === 'customer')
+                  : [];
+              const customerReplied =
+                customerMsgsAfter.length > 0 || (outreachIdx === -1 && Boolean(conv.lastSenderIsCustomer));
+              const lastReplyText =
+                customerMsgsAfter.map((m) => m.text || (m.hasMedia ? '[Hình ảnh]' : '')).filter(Boolean).join(' · ') ||
+                (customerReplied ? conv.lastCustomerMessage || '[Hình ảnh]' : '');
+
+              sendResponse({
+                ok: true,
+                customerReplied,
+                lastCustomerReply: lastReplyText,
                 customerName: conv.customerName,
                 conversationId: conv.conversationId,
               });

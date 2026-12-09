@@ -137,8 +137,21 @@
         </label>
         <div class="btn-row">
           <button id="loadManualReviewsBtn" class="btn btn-secondary" type="button">Nạp DS thủ công</button>
+          <button id="checkReviewRepliesBtn" class="btn btn-secondary" type="button">Kiểm tra phản hồi (24h)</button>
+        </div>
+        <label>
+          <span>Phạm vi chụp ảnh đánh giá (lọc trùng &amp; bỏ qua đơn đã có ảnh)</span>
+          <select id="reviewCaptureScope">
+            <option value="pending_all">Chưa làm trong Sheet (lọc trùng)</option>
+            <option value="report_only">Chỉ đánh giá Báo cáo gỡ (lọc trùng)</option>
+            <option value="entire_sheet">Chụp cả Sheet (lọc trùng &amp; chưa có ảnh)</option>
+          </select>
+        </label>
+        <div class="btn-row">
+          <button id="captureReviewScreenshotsBtn" class="btn btn-secondary" type="button">Chụp ảnh đánh giá (1–2⭐) &amp; Ghi chú Sheet</button>
         </div>
         <div id="reviewOutreachStatus" class="hint-text"></div>
+        <div id="reviewRepliesAlertBox" class="list-box" style="display:none;"></div>
         <div id="reviewListPreview" class="diagnose-box" style="max-height:150px;overflow:auto;"></div>
       </div>
 

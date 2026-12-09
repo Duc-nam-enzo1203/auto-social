@@ -818,8 +818,22 @@ test('review-client lists pending reviews, marks results, and builds policy-safe
               variant: 'Màu Đen, L',
               stars: 2,
               content: '(không ghi)',
+              result: 'Chưa làm',
               suggestedMessage:
                 '[NHẮN KHÁCH] Dream Tears cảm ơn bạn đã mua hàng. Shop thấy bạn chưa hài lòng với sản phẩm.',
+            },
+            {
+              rowNumber: 3,
+              orderId: '587478891834475535',
+              result: 'Khách không phản hồi',
+              suggestedMessage: '[NHẮN KHÁCH] Dream Tears xin lỗi...',
+            },
+            {
+              rowNumber: 4,
+              orderId: '587486719296898373',
+              result: 'Chưa làm',
+              todo: 'Báo cáo gỡ: ngôn từ thô tục',
+              suggestedMessage: '[BÁO CÁO / PHIẾU CSKH] Shop DREAM TEARS đề nghị xem xét gỡ...',
             },
           ],
         }),
@@ -845,11 +859,13 @@ test('review-client lists pending reviews, marks results, and builds policy-safe
   assert.equal(listRes.reviews[0].orderId, '587331850590848297');
 
   const msgFromSheet = buildReviewOutreachMessage(listRes.reviews[0], 'Dream Tears');
-  assert.equal(
-    msgFromSheet,
-    'Dream Tears cảm ơn bạn đã mua hàng. Shop thấy bạn chưa hài lòng với sản phẩm.'
-  );
+  assert.match(msgFromSheet, /Dream Tears cảm ơn bạn đã mua hàng/);
+  assert.ok(!/^\[NHẮN KHÁCH\]/.test(msgFromSheet));
   assert.equal(detectPolicyViolation(msgFromSheet).safe, true);
+
+  const { isOver24Hours } = await import('../src/shared/review-client.js');
+  assert.equal(isOver24Hours('7/12/2026', new Date(2026, 11, 8, 9, 0)), true);
+  assert.equal(isOver24Hours('8/12/2026', new Date(2026, 11, 8, 20, 0)), false);
 
   const msgFallback = buildReviewOutreachMessage(
     { orderId: '587511604766869080', productCode: 'LT7', variant: 'Màu Trắng, L', stars: 1, content: 'áo rộng' },

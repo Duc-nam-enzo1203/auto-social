@@ -70,8 +70,14 @@ function listReviews(includeDone) {
     if (!orderId) continue;
 
     const result = String(r[12] || '').trim();
-    const isDone = /^(đã trả lời|đã nhắn khách|đã xử lý|hoàn tất|done|xong)/i.test(result);
-    if (!includeDone && isDone) continue;
+    const isPendingStatus = !result || /^chưa làm$/i.test(result);
+    if (!includeDone && !isPendingStatus) continue;
+
+    const todo = String(r[8] || '').trim();
+    const suggestedMessage = String(r[10] || '').trim();
+    const isReportOnly =
+      /^\[BÁO CÁO/i.test(suggestedMessage) || /^báo cáo gỡ/i.test(todo);
+    if (!includeDone && isReportOnly) continue;
 
     reviews.push({
       rowNumber: i + 2,
@@ -140,6 +146,55 @@ function markReviewResult(body) {
   return { ok: true, rowNumber, orderId, processedDate: todayStr, result: resultText };
 }
 
+function saveReviewScreenshot(body) {
+  const sheet = getReviewSheet();
+  if (!sheet) return { ok: false, error: 'Không tìm thấy tab Đánh giá' };
+
+  const orderId = String(body.orderId || '').replace(/^#/, '').trim();
+  if (!orderId) return { ok: false, error: 'Thiếu orderId' };
+
+  const lastRow = sheet.getLastRow();
+  let rowNumber = 0;
+  if (lastRow >= 2) {
+    const colC = sheet.getRange(2, 3, lastRow - 1, 1).getValues();
+    for (let i = 0; i < colC.length; i++) {
+      if (String(colC[i][0] || '').replace(/^#/, '').trim() === orderId) {
+        rowNumber = i + 2;
+        break;
+      }
+    }
+  }
+  if (rowNumber < 2) {
+    return { ok: false, error: 'Không tìm thấy dòng có mã đơn ' + orderId };
+  }
+
+  const fileName = String(body.fileName || orderId + '.png').trim();
+  const base64 = String(body.imageBase64 || '').trim();
+  let driveUrl = '';
+
+  if (base64) {
+    try {
+      const folderName = 'AutoSocial - Ảnh Đánh Giá';
+      const folders = DriveApp.getFoldersByName(folderName);
+      const folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(folderName);
+      const bytes = Utilities.base64Decode(base64);
+      const blob = Utilities.newBlob(bytes, 'image/png', fileName);
+      const file = folder.createFile(blob);
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      driveUrl = file.getUrl();
+    } catch (driveErr) {
+      // Fallback gracefully if DriveApp is not authorized yet
+    }
+  }
+
+  const noteLine = driveUrl ? '📸 Ảnh đánh giá: ' + driveUrl : '📸 ' + fileName;
+  const existingNote = String(sheet.getRange(rowNumber, 14).getValue() || '').trim();
+  const nextNote = existingNote ? existingNote + '\n' + noteLine : noteLine;
+  sheet.getRange(rowNumber, 14).setValue(nextNote); // Cột N: Ghi chú
+
+  return { ok: true, rowNumber, orderId, driveUrl, noteValue: noteLine };
+}
+
 function doGet(e) {
   const action = String(e?.parameter?.action || 'ping').trim();
   if (action === 'ping') {
@@ -170,6 +225,9 @@ function doPost(e) {
   }
   if (action === 'markReviewResult') {
     return jsonOut(markReviewResult(body));
+  }
+  if (action === 'uploadReviewScreenshot') {
+    return jsonOut(saveReviewScreenshot(body));
   }
   return jsonOut({ ok: false, error: 'Unknown action: ' + action });
 }

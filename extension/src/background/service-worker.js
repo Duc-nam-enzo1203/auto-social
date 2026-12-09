@@ -20,8 +20,11 @@ import { generateGeminiReply, testGeminiConnection, verifyTagPhotoWithGemini } f
 import { appendOrderToSheet } from '../shared/sheet-client.js';
 import {
   listPendingReviews,
+  listMessagedReviews,
   markReviewResultOnSheet,
   buildReviewOutreachMessage,
+  isOver24Hours,
+  uploadReviewScreenshotOnSheet,
 } from '../shared/review-client.js';
 import { enforceChannelPolicy } from '../shared/policy-guard.js';
 import { syncOrderToBackend, searchBackendProducts, syncReplyLogToBackend } from '../shared/backend-client.js';
@@ -30,7 +33,7 @@ import { fetchTikTokOrderDetail, openCustomerChatFromOrderDetail } from './tikto
 
 chrome.runtime.onInstalled.addListener(async () => {
   if (chrome.sidePanel?.setPanelBehavior) {
-    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => { });
   }
   await refreshBadge();
 });
@@ -109,7 +112,7 @@ async function handleProcessConversation(payload) {
     return { action: 'skip', reason: 'disabled' };
   }
 
-  await learnFromConversationMessages(messages).catch(() => {});
+  await learnFromConversationMessages(messages).catch(() => { });
 
   if (!force && settings.onlyReplyUnreplied !== false && !isUnreplied) {
     return { action: 'skip', reason: 'not_unreplied' };
@@ -129,7 +132,7 @@ async function handleProcessConversation(payload) {
     /^(không|k\b|ko\b|ý mình|ý em|nhầm|không phải|k phải)/i.test((lastCustomerMessage || '').trim()) ||
     /(chứ không phải|chứ k phải|chứ ko phải)/i.test(lastCustomerMessage || '')
   ) {
-    await recordCopilotFeedback('reasked').catch(() => {});
+    await recordCopilotFeedback('reasked').catch(() => { });
   }
 
   const [rules, kbChunks, learnedExamples, syncedProducts] = await Promise.all([
@@ -159,61 +162,61 @@ async function handleProcessConversation(payload) {
   const hasOrderSink = Boolean(settings.backendUrl || settings.googleSheetUrl);
   const syncOrderToBoth = hasOrderSink
     ? async (row) => {
-        let enrichedRow = { ...row };
-        if (
-          enrichedRow.channel === 'TikTok' &&
-          enrichedRow.platformOrderId &&
-          (!enrichedRow.phone || !enrichedRow.address)
-        ) {
-          const detail = await fetchTikTokOrderDetail(enrichedRow.platformOrderId).catch(() => null);
-          if (detail) {
-            let finalItemSpec = enrichedRow.itemSpec;
-            if (detail.itemSpec) {
-              if (enrichedRow.targetSize) {
-                const targetSz = enrichedRow.targetSize.toUpperCase();
-                const sizeTailRe = /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i;
-                const tailMatch = detail.itemSpec.match(sizeTailRe);
-                if (tailMatch) {
-                  finalItemSpec = detail.itemSpec.replace(sizeTailRe, targetSz);
-                } else {
-                  finalItemSpec = `${detail.itemSpec} - ${targetSz}`;
-                }
+      let enrichedRow = { ...row };
+      if (
+        enrichedRow.channel === 'TikTok' &&
+        enrichedRow.platformOrderId &&
+        (!enrichedRow.phone || !enrichedRow.address)
+      ) {
+        const detail = await fetchTikTokOrderDetail(enrichedRow.platformOrderId).catch(() => null);
+        if (detail) {
+          let finalItemSpec = enrichedRow.itemSpec;
+          if (detail.itemSpec) {
+            if (enrichedRow.targetSize) {
+              const targetSz = enrichedRow.targetSize.toUpperCase();
+              const sizeTailRe = /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i;
+              const tailMatch = detail.itemSpec.match(sizeTailRe);
+              if (tailMatch) {
+                finalItemSpec = detail.itemSpec.replace(sizeTailRe, targetSz);
               } else {
-                finalItemSpec = detail.itemSpec;
+                finalItemSpec = `${detail.itemSpec} - ${targetSz}`;
               }
+            } else {
+              finalItemSpec = detail.itemSpec;
             }
-            const cleanDetailName =
-              detail.customerName && !/\*{3,}/.test(detail.customerName) ? detail.customerName : '';
-            enrichedRow = {
-              ...enrichedRow,
-              customerName: cleanDetailName || enrichedRow.customerName,
-              phone: detail.phone || enrichedRow.phone,
-              address: detail.address || enrichedRow.address,
-              itemSpec: finalItemSpec,
-            };
           }
+          const cleanDetailName =
+            detail.customerName && !/\*{3,}/.test(detail.customerName) ? detail.customerName : '';
+          enrichedRow = {
+            ...enrichedRow,
+            customerName: cleanDetailName || enrichedRow.customerName,
+            phone: detail.phone || enrichedRow.phone,
+            address: detail.address || enrichedRow.address,
+            itemSpec: finalItemSpec,
+          };
         }
-
-        if (
-          enrichedRow.channel === 'TikTok' &&
-          !enrichedRow.platformOrderId &&
-          !enrichedRow.phone &&
-          !enrichedRow.address
-        ) {
-          return { ok: false, skipped: true, reason: 'missing_order_info' };
-        }
-
-        return await dispatchOrderTarget(settings, enrichedRow);
       }
+
+      if (
+        enrichedRow.channel === 'TikTok' &&
+        !enrichedRow.platformOrderId &&
+        !enrichedRow.phone &&
+        !enrichedRow.address
+      ) {
+        return { ok: false, skipped: true, reason: 'missing_order_info' };
+      }
+
+      return await dispatchOrderTarget(settings, enrichedRow);
+    }
     : null;
 
   const channel = payload?.channel || (String(conversationId).startsWith('meta_') ? 'meta' : 'tiktok');
   const channelExtraPrompt = channel === 'meta' ? settings.metaPrompt : settings.tiktokPrompt;
   const effectiveSettings = channelExtraPrompt
     ? {
-        ...settings,
-        shopPrompt: [settings.shopPrompt, channelExtraPrompt].filter(Boolean).join('\n\n'),
-      }
+      ...settings,
+      shopPrompt: [settings.shopPrompt, channelExtraPrompt].filter(Boolean).join('\n\n'),
+    }
     : settings;
 
   const result = await runConversationPipeline({
@@ -277,7 +280,7 @@ async function handleProcessConversation(payload) {
     };
     await appendLog(handoffLog, settings.maxLogs);
     if (settings.backendUrl) {
-      syncReplyLogToBackend(settings.backendUrl, settings.backendApiKey, handoffLog).catch(() => {});
+      syncReplyLogToBackend(settings.backendUrl, settings.backendApiKey, handoffLog).catch(() => { });
     }
     await refreshBadge();
   } else if (result.action === 'skip' && result.detail) {
@@ -320,7 +323,14 @@ async function processSingleReviewOutreach(review, settings, options = {}) {
   const skipIfAlreadyMessaged = options.skipIfAlreadyMessaged !== false;
   const updateSheet = Boolean(options.updateSheet);
 
-  const rawReply = buildReviewOutreachMessage(review, settings.shopName);
+  let rawReply = buildReviewOutreachMessage(review, settings.shopName);
+  // TikTok Policy (Part III item 5): never promise money, gifts, or vouchers in exchange for updating a review
+  if (
+    /(voucher|mã giảm|tặng quà|gửi quà|tặng tiền|chuyển khoản|hoàn tiền|lì xì)/i.test(rawReply) &&
+    /(đánh giá|\bsao\b|sửa|cập nhật|đổi lại)/i.test(rawReply)
+  ) {
+    rawReply = buildReviewOutreachMessage({ ...review, suggestedMessage: '' }, settings.shopName);
+  }
   const guarded = enforceChannelPolicy(rawReply, 'tiktok');
   const replyText = guarded.replyText || rawReply;
 
@@ -340,11 +350,28 @@ async function processSingleReviewOutreach(review, settings, options = {}) {
       payload: { replyText, mode, skipIfAlreadyMessaged },
     });
   } catch (err) {
-    return {
-      ok: false,
-      orderId: review.orderId,
-      error: `Không gửi được lệnh tới tab Chat: ${err?.message || err}`,
-    };
+    if (chrome.scripting?.executeScript) {
+      await chrome.scripting
+        .executeScript({
+          target: { tabId: navRes.chatTabId },
+          files: ['src/content/selectors.js', 'src/content/channels/tiktok-adapter.js', 'src/content/content.js'],
+        })
+        .catch(() => { });
+      await sleepSw(500);
+      sendRes = await chrome.tabs
+        .sendMessage(navRes.chatTabId, {
+          type: 'TIKTOK_SEND_REVIEW_OUTREACH',
+          payload: { replyText, mode, skipIfAlreadyMessaged },
+        })
+        .catch(() => null);
+    }
+    if (!sendRes) {
+      return {
+        ok: false,
+        orderId: review.orderId,
+        error: `Không gửi được lệnh tới tab Chat: ${err?.message || err}`,
+      };
+    }
   }
 
   if (!sendRes?.ok) {
@@ -446,7 +473,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             const settings = await getSettings();
             await appendLog(logEntry, settings.maxLogs);
             if (settings.backendUrl) {
-              syncReplyLogToBackend(settings.backendUrl, settings.backendApiKey, logEntry).catch(() => {});
+              syncReplyLogToBackend(settings.backendUrl, settings.backendApiKey, logEntry).catch(() => { });
             }
           }
           sendResponse({ ok: true });
@@ -521,9 +548,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           const channelExtraPrompt = channel === 'meta' ? settings.metaPrompt : settings.tiktokPrompt;
           const effectiveSettings = channelExtraPrompt
             ? {
-                ...settings,
-                shopPrompt: [settings.shopPrompt, channelExtraPrompt].filter(Boolean).join('\n\n'),
-              }
+              ...settings,
+              shopPrompt: [settings.shopPrompt, channelExtraPrompt].filter(Boolean).join('\n\n'),
+            }
             : settings;
 
           const [rules, kbChunks, learnedExamples, syncedProducts] = await Promise.all([
@@ -613,7 +640,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 type: 'REVIEW_BATCH_PROGRESS',
                 payload: { current: i + 1, total: reviews.length, orderId: r.orderId },
               })
-              .catch(() => {});
+              .catch(() => { });
 
             const itemRes = await processSingleReviewOutreach(r, settings, {
               mode,
@@ -621,8 +648,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               updateSheet,
             });
             results.push(itemRes);
-            if (!itemRes.ok) failed++;
-            else if (itemRes.skipped) skipped++;
+            if (!itemRes.ok) {
+              failed++;
+              await appendLog(
+                {
+                  channel: 'tiktok',
+                  type: 'review_outreach_error',
+                  conversationId: `review_${r.orderId}`,
+                  customerName: `Đơn #${r.orderId}`,
+                  customerMessage: `[Đánh giá ${r.stars || '?'}★]`,
+                  replyText: itemRes.error || 'Lỗi không xác định',
+                  source: 'Lỗi CSKH 1–2 sao',
+                },
+                settings.maxLogs
+              ).catch(() => { });
+            } else if (itemRes.skipped) skipped++;
             else if (itemRes.sent) sent++;
             else if (itemRes.filled) filled++;
 
@@ -641,6 +681,256 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             skipped,
             failed,
             results,
+          });
+          break;
+        }
+        case 'CHECK_REVIEW_REPLIES': {
+          const settings = await getSettings();
+          if (!settings.reviewSheetUrl) {
+            sendResponse({ ok: false, error: 'Chưa cấu hình URL Sheet Đánh giá.' });
+            break;
+          }
+          const listRes = await listMessagedReviews(settings.reviewSheetUrl);
+          if (!listRes.ok) {
+            sendResponse({ ok: false, error: listRes.error || 'Không đọc được Sheet Đánh giá.' });
+            break;
+          }
+          const rows = (listRes.reviews || []).slice(0, 20);
+          const repliedList = [];
+          let markedNoReply = 0;
+          let waiting = 0;
+          let failed = 0;
+
+          reviewBatchCancelled = false;
+          for (const review of rows) {
+            if (reviewBatchCancelled) break;
+            const navRes = await openCustomerChatFromOrderDetail(review.orderId);
+            if (!navRes?.ok || !navRes.chatTabId) {
+              failed++;
+              continue;
+            }
+            let checkRes = await chrome.tabs
+              .sendMessage(navRes.chatTabId, { type: 'TIKTOK_CHECK_REVIEW_REPLY' })
+              .catch(() => null);
+            if (!checkRes && chrome.scripting?.executeScript) {
+              await chrome.scripting
+                .executeScript({
+                  target: { tabId: navRes.chatTabId },
+                  files: ['src/content/selectors.js', 'src/content/channels/tiktok-adapter.js', 'src/content/content.js'],
+                })
+                .catch(() => { });
+              await sleepSw(500);
+              checkRes = await chrome.tabs
+                .sendMessage(navRes.chatTabId, { type: 'TIKTOK_CHECK_REVIEW_REPLY' })
+                .catch(() => null);
+            }
+            if (!checkRes?.ok) {
+              failed++;
+              continue;
+            }
+            if (checkRes.customerReplied) {
+              repliedList.push({
+                orderId: review.orderId,
+                customerName: checkRes.customerName || navRes.orderInfo?.customerName || 'Khách hàng',
+                lastCustomerReply: checkRes.lastCustomerReply || '',
+                stars: review.stars || 0,
+              });
+            } else if (isOver24Hours(review.processedDate)) {
+              const markRes = await markReviewResultOnSheet(settings.reviewSheetUrl, {
+                orderId: review.orderId,
+                rowNumber: review.rowNumber,
+                result: 'Khách không phản hồi',
+              });
+              if (markRes?.ok) markedNoReply++;
+              else failed++;
+            } else {
+              waiting++;
+            }
+            await sleepSw(1200);
+          }
+
+          await chrome.storage.local.set({ reviewRepliesAlert: repliedList }).catch(() => { });
+          sendResponse({
+            ok: true,
+            totalChecked: rows.length,
+            repliedList,
+            markedNoReply,
+            waiting,
+            failed,
+          });
+          break;
+        }
+        case 'CAPTURE_REVIEW_SCREENSHOTS': {
+          const settings = await getSettings();
+          const p = message.payload || {};
+          const targetOrderIds = Array.isArray(p.targetOrderIds) ? p.targetOrderIds : [];
+          const maxStars = Number(p.maxStars) || 2;
+
+          const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+          const activeTab = tabs[0];
+          if (!activeTab?.id || !/seller(?:-vn)?\.tiktok\.com\/product\/rating/i.test(activeTab.url || '')) {
+            sendResponse({
+              ok: false,
+              error: 'Hãy mở trang Quản lý đánh giá TikTok (seller-vn.tiktok.com/product/rating) rồi bấm Chụp ảnh.',
+            });
+            break;
+          }
+
+          let listRes = await chrome.tabs
+            .sendMessage(activeTab.id, {
+              type: 'TIKTOK_LIST_RATING_ROWS',
+              payload: { targetOrderIds, maxStars },
+            })
+            .catch(() => null);
+
+          if (!listRes && chrome.scripting?.executeScript) {
+            await chrome.scripting
+              .executeScript({
+                target: { tabId: activeTab.id },
+                files: ['src/content/channels/tiktok-rating-adapter.js'],
+              })
+              .catch(() => { });
+            await sleepSw(300);
+            listRes = await chrome.tabs
+              .sendMessage(activeTab.id, {
+                type: 'TIKTOK_LIST_RATING_ROWS',
+                payload: { targetOrderIds, maxStars },
+              })
+              .catch(() => null);
+          }
+
+          let rows = Array.isArray(listRes?.rows) ? listRes.rows : [];
+          if (targetOrderIds.length > 0) {
+            rows = targetOrderIds.slice(0, 150).map((id) => ({
+              orderId: String(id).replace(/^#/, '').trim(),
+              stars: 0,
+            }));
+          }
+          if (rows.length === 0) {
+            sendResponse({
+              ok: false,
+              error: 'Không tìm thấy dòng đánh giá 1–2 sao nào đang hiển thị trên trang.',
+            });
+            break;
+          }
+
+          let downloaded = 0;
+          let sheetUpdated = 0;
+          let failed = 0;
+          const details = [];
+
+          for (let i = 0; i < rows.length; i++) {
+            const row = rows[i];
+            chrome.runtime
+              .sendMessage({
+                type: 'REVIEW_CAPTURE_PROGRESS',
+                payload: { current: i + 1, total: rows.length, orderId: row.orderId },
+              })
+              .catch(() => { });
+
+            const scrollRes = await chrome.tabs
+              .sendMessage(activeTab.id, {
+                type: 'TIKTOK_SCROLL_TO_RATING_ROW',
+                payload: { orderId: row.orderId, useSearch: targetOrderIds.length > 0 },
+              })
+              .catch(() => null);
+
+            if (!scrollRes?.ok || !scrollRes.rect) {
+              failed++;
+              details.push({ ok: false, orderId: row.orderId, error: scrollRes?.error || 'Không cuộn tới dòng.' });
+              continue;
+            }
+            const resolvedStars = scrollRes.stars || row.stars || 0;
+
+            try {
+              const fullDataUrl = await chrome.tabs.captureVisibleTab(activeTab.windowId, { format: 'png' });
+              const dpr = Number(scrollRes.dpr) || 1;
+              const { x, y, width, height } = scrollRes.rect;
+
+              const resp = await fetch(fullDataUrl);
+              const fullBlob = await resp.blob();
+              const bitmap = await createImageBitmap(fullBlob);
+
+              const sx = Math.max(0, Math.round(x * dpr));
+              const sy = Math.max(0, Math.round(y * dpr));
+              const sw = Math.min(bitmap.width - sx, Math.max(1, Math.round(width * dpr)));
+              const sh = Math.min(bitmap.height - sy, Math.max(1, Math.round(height * dpr)));
+
+              const canvas = new OffscreenCanvas(sw, sh);
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, sw, sh);
+              bitmap.close();
+
+              const croppedBlob = await canvas.convertToBlob({ type: 'image/png' });
+              const buf = await croppedBlob.arrayBuffer();
+              const bytes = new Uint8Array(buf);
+              let binary = '';
+              const chunkSize = 0x8000;
+              for (let c = 0; c < bytes.length; c += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(c, c + chunkSize));
+              }
+              const base64 = btoa(binary);
+              const croppedDataUrl = `data:image/png;base64,${base64}`;
+              const starTag = resolvedStars ? `${resolvedStars}sao` : 'danhgia';
+              const fileName = `${row.orderId}_${starTag}.png`;
+
+              if (chrome.downloads?.download) {
+                await chrome.downloads
+                  .download({
+                    url: croppedDataUrl,
+                    filename: `AutoSocial-DanhGia/${fileName}`,
+                    saveAs: false,
+                    conflictAction: 'uniquify',
+                  })
+                  .then(() => {
+                    downloaded++;
+                  })
+                  .catch(() => { });
+              }
+
+              let noteAdded = false;
+              if (settings.reviewSheetUrl) {
+                const upRes = await uploadReviewScreenshotOnSheet(settings.reviewSheetUrl, {
+                  orderId: row.orderId,
+                  fileName,
+                  imageBase64: base64,
+                  stars: resolvedStars,
+                });
+                if (upRes?.ok) {
+                  sheetUpdated++;
+                  noteAdded = true;
+                }
+              }
+
+              details.push({ ok: true, orderId: row.orderId, fileName, noteAdded });
+            } catch (err) {
+              failed++;
+              const errMsg = String(err?.message || err);
+              details.push({ ok: false, orderId: row.orderId, error: errMsg });
+              await appendLog(
+                {
+                  channel: 'tiktok',
+                  type: 'review_capture_error',
+                  conversationId: `review_${row.orderId}`,
+                  customerName: `Đơn #${row.orderId}`,
+                  customerMessage: '[Chụp ảnh đánh giá]',
+                  replyText: errMsg,
+                  source: 'Lỗi chụp ảnh đánh giá',
+                },
+                settings.maxLogs
+              ).catch(() => { });
+            }
+
+            await sleepSw(650);
+          }
+
+          sendResponse({
+            ok: true,
+            total: rows.length,
+            downloaded,
+            sheetUpdated,
+            failed,
+            details,
           });
           break;
         }

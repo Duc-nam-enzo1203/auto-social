@@ -93,6 +93,7 @@ export const DEFAULT_SETTINGS = {
   maxLogs: 100,
   googleSheetUrl: '',
   reviewSheetUrl: '',
+  reviewCaptureScope: 'pending_all',
   backendUrl: '',
   backendApiKey: '',
   orderSyncTarget: 'sheet_first',

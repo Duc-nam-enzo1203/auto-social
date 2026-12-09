@@ -13,7 +13,8 @@
     "sidePanel",
     "activeTab",
     "tabs",
-    "scripting"
+    "scripting",
+    "downloads"
   ],
   "host_permissions": [
     "https://seller-vn.tiktok.com/*",
@@ -29,7 +30,8 @@
     "http://127.0.0.1:3789/*",
     "http://localhost:3000/*",
     "http://127.0.0.1:3000/*",
-    "https://dreamtearshub.online/*"
+    "https://dreamtearshub.online/*",
+    "<all_urls>"
   ],
   "action": {
     "default_title": "Mở bảng điều khiển AutoSocial",
@@ -73,6 +75,16 @@
       ],
       "js": [
         "src/content/channels/tiktok-order-adapter.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://seller-vn.tiktok.com/product/rating*",
+        "https://seller.tiktok.com/product/rating*"
+      ],
+      "js": [
+        "src/content/channels/tiktok-rating-adapter.js"
       ],
       "run_at": "document_idle"
     },

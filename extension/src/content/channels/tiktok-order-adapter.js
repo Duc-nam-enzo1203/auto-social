@@ -210,10 +210,6 @@
       return { ok: false, error: 'Không tìm thấy nút Chat trên trang chi tiết đơn hàng.' };
     }
 
-    // Reveal masked username so we have the exact handle as a fallback for Chat search
-    await clickRevealEyeIcons();
-    await sleep(400);
-
     const urlParams = new URLSearchParams(window.location.search);
     const orderId = urlParams.get('order_no') || '';
     const { customerName } = extractBuyerInfo();
