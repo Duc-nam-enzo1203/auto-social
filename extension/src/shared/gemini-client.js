@@ -166,6 +166,11 @@ const RESPONSE_SCHEMA = {
       description:
         'True nếu khách khiếu nại, đòi hoàn tiền/trả hàng, tức giận, hoặc bạn không đủ thông tin để trả lời chắc chắn.',
     },
+    shouldStar: {
+      type: 'BOOLEAN',
+      description:
+        'True nếu câu trả lời vừa xác nhận chốt đổi size / đổi hàng / hỗ trợ đổi hàng lỗi miễn phí thành công cho khách.',
+    },
     handoffReason: {
       type: 'STRING',
       description: 'Lý do ngắn gọn bằng tiếng Việt nếu shouldHandoff = true, ngược lại để chuỗi rỗng.',
@@ -448,6 +453,7 @@ export async function generateGeminiReply({
 
   return {
     shouldHandoff: Boolean(parsed.shouldHandoff),
+    shouldStar: Boolean(parsed.shouldStar),
     handoffReason: String(parsed.handoffReason || ''),
     confidence: String(parsed.confidence || 'medium'),
     reply: String(parsed.reply || '').trim(),

@@ -922,6 +922,7 @@ test('AI-first routing sends compound after-sales queries to Gemini AI with deci
 
   assert.equal(res.action, 'reply');
   assert.equal(res.source, 'gemini');
+  assert.equal(res.shouldStar, true);
   assert.match(capturedPrompt, /CÂY QUYẾT ĐỊNH NGHIỆP VỤ/);
   assert.match(capturedPrompt, /THÔNG TIN ĐƠN HÀNG HIỂN THỊ/);
 });

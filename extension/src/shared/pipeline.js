@@ -613,7 +613,10 @@ export async function runConversationPipeline({
         source: 'rule',
         ruleName: exchangeFollowup.source,
         replyText: exchangeFollowup.replyText,
-        shouldStar: exchangeFollowup.source === 'Policy: Xác nhận đổi size',
+        shouldStar:
+          channel === 'tiktok' &&
+          (exchangeFollowup.source === 'Policy: Xác nhận đổi size' ||
+            exchangeFollowup.source === 'Policy: Nhắc lại xác nhận đổi size'),
         conversationId,
         messageHash,
         logEntry: {
@@ -864,10 +867,10 @@ export async function runConversationPipeline({
       }
     }
     let replyText = ruleResult.reply;
-    if (
+    const isDefectWithMedia =
       (ruleResult.rule.id === 'rule-defect-wrong-item' || ruleResult.rule.id === 'rule-exchange-damaged') &&
-      (hasTrailingMedia || messages.some((m) => m?.sender === 'customer' && Boolean(m.hasMedia)))
-    ) {
+      (hasTrailingMedia || messages.some((m) => m?.sender === 'customer' && Boolean(m.hasMedia)));
+    if (isDefectWithMedia) {
       replyText =
         'Dạ, shop rất xin lỗi mình vì sự cố hàng lỗi/gửi nhầm mẫu ạ! Shop đã nhận được hình ảnh mình gửi, trường hợp này mình muốn đổi về đúng sản phẩm như trên mẫu sẽ hoàn toàn KHÔNG mất phí đổi ạ. Nhân viên shop đang kiểm tra và hỗ trợ đổi miễn phí ngay cho mình nhé ạ!';
     }
@@ -878,6 +881,7 @@ export async function runConversationPipeline({
         ruleId: ruleResult.rule.id,
         ruleName: ruleResult.rule.name,
         replyText,
+        shouldStar: channel === 'tiktok' && isDefectWithMedia,
         conversationId,
         messageHash,
         logEntry: {
@@ -1027,12 +1031,20 @@ export async function runConversationPipeline({
       return { action: 'handoff', reason };
     }
 
+    const shouldStarGemini =
+      channel === 'tiktok' &&
+      (Boolean(aiResult.shouldStar) ||
+        /(?:đổi\s*(?:size|hàng|mẫu).*thành công|đã\s*(?:ghi nhận|tạo|lên)\s*đơn đổi|hỗ trợ đổi miễn phí)/i.test(
+          aiResult.reply || ''
+        ));
+
     const safeRes = buildSafeReplyResponse(
       {
         action: 'reply',
         source: 'gemini',
         confidence: aiResult.confidence,
         replyText: aiResult.reply,
+        shouldStar: shouldStarGemini,
         conversationId,
         messageHash,
         logEntry: {
