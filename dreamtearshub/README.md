@@ -1,60 +1,69 @@
-# MKT Manager
+# DreamTearsHub (MKT Manager)
 
-Quản lý KOC TikTok, đơn hàng ngoài, khiếu nại / tráo hàng và khách hàng cho đội Marketing. Next.js 16 + SQLite (Prisma).
-
-## Cài đặt
-
-Yêu cầu Node.js 20.19+ (khuyên dùng 22 hoặc 24).
+Operations dashboard, AI knowledge store, and sync backend for **Dream Tears** — managing KOC campaigns, external orders, product catalogs, negative review reports, and the unified `.md` AI configuration for AutoSocial.
 
 ```bash
 npm install
-npm run setup      # tạo database, tài khoản admin, phân loại KOC và ngày lễ / sale mặc định
-npm run db:demo    # (tùy chọn) thêm dữ liệu demo: 2 tài khoản marketing, KOC, khách, đơn
+npm run setup      # initialize SQLite database, admin account & defaults
 npm run dev        # http://localhost:3000
 ```
 
-Đăng nhập lần đầu: `admin` / `admin123` — đổi mật khẩu ngay ở mục **Đổi mật khẩu**.
-Tài khoản demo: `lan.mkt`, `huy.mkt` / `mkt123`.
+First-run admin credentials: `admin` / `admin123` (change immediately under **Account**). Production builds run via `npm run build && npm start`.
 
-Chạy thật:
+| Area | Route | Purpose |
+|---|---|---|
+| **AI Knowledge** | `/ai-knowledge` | Unified 1-file `.md` editor (`# 1`–`# 7`) + sectioned UI for prompts, handoff keywords, rules, offline KB & order format rules |
+| **External Orders** | `/orders/external` | Bulk order management, quick order creation, and Google Apps Script sync |
+| **Negative Reviews** | `/orders/reviews` | Daily 1–2★ review tracking synced with Extension review outreach & screenshot reports |
+| **Products & KOCs** | `/products`, `/koc` | SKU/size/price catalog (TikTok & external prices), KOC lookup, samples & campaign ROI |
+| **Customers** | `/customers` | Customer CRM, loyalty tiers, and occasion/sale notifications |
+
+## How AI sync works
+
+Everything saved on `/ai-knowledge` is stored in SQLite (`Setting` table via `src/lib/ai-config.ts`) and exposed to the AutoSocial Chrome Extension over `/api/autosocial/sync`.
+
+- **Single-file `.md` workflow.** `src/lib/ai-config-markdown.ts` converts the entire `AiConfig` between structured database records and one human-readable Markdown file (`aiConfigToMarkdown` / `markdownToAiConfig`), supporting download, upload, and in-browser editing without JSON escaping. A ready-to-use template lives at `../docs/autosocial-ai-config-mau.md`.
+- **Product & order APIs.** `/api/products` feeds live catalog items and size charts into the Extension's prompt context; `/api/orders/check-and-create` handles deduplicated order creation from starred TikTok chats and Meta captures.
+
+## Configuration
+
+Create `.env` from `.env.example` before running `npm run setup`:
+
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | SQLite path, default `file:./data/app.db` |
+| `AUTH_SECRET` | Random secret (>= 32 chars) for session signing |
+| `CRON_SECRET` | Bearer token for `/api/cron/notify` |
+| `INSECURE_COOKIE` | Set `1` only when serving HTTP on a local/internal network |
+| `TZ` | Set `Asia/Ho_Chi_Minh` for accurate daily order & notification dates |
+
+All persistent state (SQLite database and uploaded KOC avatars) lives inside `data/`.
+
+<details>
+<summary><b>API endpoints &amp; scheduled notifications</b></summary>
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /api/health` | API key | Extension connection check & catalog/order counts |
+| `GET /api/autosocial/sync` | API key | Pulls `AiConfig`, products & settings into Extension |
+| `GET /api/products` | API key | Product catalog lookup & external price sync |
+| `POST /api/orders/check-and-create` | API key | Deduplicated external/exchange order creation |
+| `POST /api/reply-logs` | API key | Records AI/Copilot reply logs from Extension |
+| `GET /api/cron/notify` | `CRON_SECRET` | Triggers daily KOC/customer/holiday notification scan |
+
+Configure your **Google Apps Script Web App URL** and **AutoSocial API Key** at `/settings`.
+
+</details>
+
+<details>
+<summary><b>Database &amp; verification commands</b></summary>
 
 ```bash
-npm run build
-npm start
+npm run db:migrate   # apply Prisma migrations
+npm run db:demo      # optional demo data (marketing users, KOCs, orders)
+npm run db:studio    # inspect SQLite database
+npx tsc --noEmit     # TypeScript verification
+npm run lint         # ESLint check
 ```
 
-## Cấu hình (`.env`)
-
-| Biến | Ý nghĩa |
-| --- | --- |
-| `DATABASE_URL` | File SQLite, mặc định `file:./data/app.db` |
-| `AUTH_SECRET` | Chuỗi ngẫu nhiên ≥ 32 ký tự để ký phiên đăng nhập |
-| `CRON_SECRET` | Khóa cho `/api/cron/notify` |
-| `INSECURE_COOKIE=1` | Chỉ đặt khi chạy `npm start` qua HTTP (không HTTPS) trong mạng nội bộ |
-| `TZ` | Nên đặt `Asia/Ho_Chi_Minh` để ngày đơn / sinh nhật tính đúng múi giờ |
-
-Toàn bộ dữ liệu (database + ảnh đại diện KOC) nằm trong thư mục `data/` — sao lưu thư mục này là đủ.
-
-## Phân quyền
-
-- **Admin**: toàn quyền, tạo tài khoản, phân quyền, khóa / xóa tài khoản (dữ liệu được chuyển cho tài khoản khác), cài đặt app và email, xem bảng xếp hạng tài khoản có nhiều khách nhất.
-- **Marketing**: dùng đầy đủ KOC, đơn hàng, khách hàng; chỉ thấy khách, đơn và khiếu nại của chính mình. KOC và chiến dịch KOC dùng chung.
-
-## Thông báo
-
-App tự quét mỗi ngày một lần khi có người mở app: sinh nhật KOC / khách, ngày lễ, ngày sale và khách đạt chiến dịch. Nếu đã cấu hình SMTP ở **Cài đặt app**, tài khoản có email nhận thêm bản tổng hợp qua mail.
-
-Để quét cả khi không ai mở app, gọi định kỳ (VD Task Scheduler / cron 7h sáng):
-
-```bash
-curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/notify
-```
-
-## Tra cứu KOC
-
-Nhập ID kênh, `@id` hoặc link TikTok (kể cả link rút gọn `vm.tiktok.com`) — app tự lấy tên, ảnh, follower, lượt thích, số video. Nếu TikTok chặn truy vấn, có thể nhập tay rồi bấm **Cập nhật từ TikTok** sau.
-
-## Lệnh hữu ích
-
-- `npm run db:studio` — xem / sửa trực tiếp database
-- `npm run db:migrate` — áp dụng migration mới
+</details>
