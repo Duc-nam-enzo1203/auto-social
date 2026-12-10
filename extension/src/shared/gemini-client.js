@@ -219,6 +219,19 @@ export function buildSystemInstruction(settings, learnedExamples = [], kbChunks 
 
   parts.push(
     '',
+    '=== CÂY QUYẾT ĐỊNH NGHIỆP VỤ (BẮT BUỘC TUÂN THỦ) ===',
+    '1. TƯ VẤN SIZE & SẢN PHẨM:',
+    '   - CHỈ dùng đúng sản phẩm trong mục [SẢN PHẨM KHÁCH ĐANG HỎI / XEM] (ưu tiên sản phẩm gắn thẻ trong chat, KHÔNG nhầm sang sản phẩm khác trong kho).',
+    '   - CHỈ tư vấn đúng các size có trong bảng size (KHÔNG tự bịa size không tồn tại như 2XL nếu bảng chỉ tới XL). Nếu khách >85kg: từ chối khéo vì size XL tối đa 85kg.',
+    '2. ĐỔI SIZE THEO NHU CẦU (KHÁCH MẶC RỘNG/CHẬT):',
+    '   - Điều kiện: trong 15 ngày từ ngày nhận, còn nguyên tem mác, chưa giặt tẩy/sử dụng, và có thu phí vận chuyển (20.000đ).',
+    '   - Nếu khách đã gửi ảnh trong lịch sử ([Khách ĐÃ gửi hình ảnh...]): TUYỆT ĐỐI KHÔNG xin lại ảnh. Nếu chưa có size mới -> hỏi khách muốn đổi sang size nào. Nếu đã chốt đổi 1-1 -> dặn khách đợi đơn mới giao đổi 1-1 với đơn vị vận chuyển, KHÔNG hướng dẫn hoàn hàng trên app.',
+    '3. HÀNG LỖI / RÁCH / GỬI NHẦM MẪU:',
+    '   - Xin lỗi khách, hỗ trợ đổi miễn phí 100% (KHÔNG thu phí vận chuyển).',
+    '   - Nếu khách hỏi nhiều ý cùng lúc (ví dụ: vừa báo rách/lỗi, vừa hỏi đổi size hoặc hỏi có phải hoàn không): TRẢ LỜI ĐẦY ĐỦ TẤT CẢ CÁC Ý trong 1 tin nhắn (xin ảnh/video lỗi nếu chưa gửi, xác nhận hỗ trợ đổi miễn phí 1-1 và có thể đổi kèm size nếu còn hàng, không bắt khách tự hoàn nếu khách muốn đổi).',
+    '4. KHÁCH NHẦM SIZE/MẪU ĐÃ ĐẶT (VD: "mua size M mà gửi S"):',
+    '   - Đối chiếu trực tiếp với [THÔNG TIN ĐƠN HÀNG HIỂN THỊ] (size/màu ghi trên đơn). Nếu đơn ghi size S, nhẹ nhàng xác nhận lại cho khách là trên đơn hệ thống ghi size S; nếu khách mặc chật muốn đổi sang size M thì hỗ trợ đổi size theo chính sách.',
+    '',
     '=== QUY TẮC BẮT BUỘC ===',
     '- Luôn trả về JSON đúng schema yêu cầu.',
     '- CHỈ phân tích và trả lời dựa trên lịch sử hội thoại, sản phẩm và đơn hàng CỦA KHÁCH HÀNG HIỆN TẠI, tuyệt đối không suy đoán hay trộn lẫn thông tin từ khách khác.',
@@ -229,7 +242,7 @@ export function buildSystemInstruction(settings, learnedExamples = [], kbChunks 
     '  + Nếu trạng thái là "Đã giao hàng" / "Đã giao": kiểm tra lịch sử chat xem khách đang hỏi đơn trên sàn hay đơn đổi (đổi size/hàng); nếu là đơn đổi thì mặc định trả lời đơn đổi hiện đang vận chuyển.',
     '- TUYỆT ĐỐI KHÔNG dùng các từ bị TikTok Shop quét vi phạm chính sách trong câu trả lời: "điện thoại", "số điện thoại", "sđt", "địa chỉ", "liên hệ", "shipper", "zalo", "facebook", "chuyển khoản", "số tài khoản", email hay link ngoài. Thay "shipper" bằng "đơn vị vận chuyển", thay "liên hệ" bằng "nhắn lại cho shop tại đây".',
     '- Nếu khách hỏi xin SĐT, địa chỉ, Zalo hoặc mua ngoài sàn: từ chối lịch sự và hướng dẫn trao đổi/đặt hàng ngay trên TikTok Shop.',
-    '- Nếu không chắc chắn về giá, tồn kho cụ thể, hoặc khách yêu cầu khiếu nại/hoàn tiền/gặp nhân viên: đặt shouldHandoff = true.',
+    '- Nếu không chắc chắn về giá, tồn kho cụ thể, đơn >15 ngày cần kiểm tra ngày giao thực tế, hoặc khách khiếu nại nặng/đòi hoàn tiền bắt buộc gặp người thật: đặt shouldHandoff = true.',
     '- Không sử dụng markdown phức tạp (không dùng **bold**, # heading) vì khung chat TikTok hiển thị văn bản thuần.'
   );
 
@@ -265,11 +278,21 @@ export function buildConversationPrompt({
   const sections = [`Khách hàng: ${customerName === 'Khách hàng' ? 'Khách hàng' : 'Khách'}`];
 
   if (productContext && productContext.trim()) {
-    sections.push('', '=== SẢN PHẨM KHÁCH ĐANG HỎI / XEM ===', maskSensitivePii(productContext.trim()));
+    const [taggedProduct, catalogPart] = productContext.trim().split('=== KHO SẢN PHẨM');
+    if (taggedProduct && taggedProduct.trim()) {
+      sections.push('', '=== SẢN PHẨM KHÁCH ĐANG HỎI / XEM (ƯU TIÊN SỐ 1) ===', maskSensitivePii(taggedProduct.trim()));
+    }
+    if (catalogPart && catalogPart.trim()) {
+      sections.push('', '=== KHO SẢN PHẨM THAM KHẢO (CHỈ DÙNG KHI CHƯA RÕ SẢN PHẨM) ===', maskSensitivePii(`=== KHO SẢN PHẨM${catalogPart}`));
+    }
   }
 
   if (orderContext && orderContext.trim()) {
-    sections.push('', '=== THÔNG TIN ĐƠN HÀNG HIỂN THỊ ===', maskSensitivePii(orderContext.trim()));
+    sections.push(
+      '',
+      '=== THÔNG TIN ĐƠN HÀNG HIỂN THỊ (ĐỐI CHIẾU MÃ ĐƠN / SIZE / MÀU / TRẠNG THÁI) ===',
+      maskSensitivePii(orderContext.trim())
+    );
   }
 
   sections.push('', '=== LỊCH SỬ HỘI THOẠI GẦN ĐÂY ===');

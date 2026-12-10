@@ -113,7 +113,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Bên mình hiện không thể hủy đơn khi đơn đã được xác nhận/giao cho đơn vị vận chuyển ạ. Nếu bạn không có nhu cầu nhận hàng, khi bên giao hàng tới bạn vui lòng báo từ chối nhận để đơn được hoàn ngược về shop.",
-    priority: 95,
+    priority: 15,
     enabled: true,
   },
   {
@@ -124,17 +124,17 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       'Dạ, nếu mình không có nhu cầu nhận hàng và muốn hoàn tiền, mình vui lòng tạo yêu cầu hoàn hàng/hoàn tiền trên TikTok Shop và chọn lý do “Đổi ý” giúp shop ạ. Sau khi đơn vị vận chuyển đến lấy hàng và cập nhật trạng thái hoàn hàng trên hệ thống, TikTok Shop mới tiến hành xét duyệt và xử lý hoàn tiền theo quy định ạ.',
-    priority: 94,
+    priority: 16,
     enabled: true,
   },
   {
     id: "rule-exchange-damaged",
     name: "Hàng lỗi / rách / gửi nhầm mẫu (Đổi miễn phí)",
-    keywords: ["bị rách", "hàng lỗi", "lỗi sản phẩm", "gửi nhầm", "nhầm mẫu", "sai mẫu", "giao sai"],
+    keywords: ["bị rách", "hàng lỗi", "bị lỗi", "áo lỗi", "quần lỗi", "lỗi đường may", "lỗi sản phẩm", "gửi nhầm", "nhầm mẫu", "sai mẫu", "giao sai"],
     matchType: "contains",
     response:
       "Dạ shop rất xin lỗi vì trải nghiệm chưa tốt này ạ! Với sản phẩm bị lỗi hoặc gửi nhầm mẫu, shop hỗ trợ đổi về đúng mẫu hoàn toàn KHÔNG mất phí đổi ạ. Bạn vui lòng gửi giúp shop ảnh/video sản phẩm thực tế để shop kiểm tra và hỗ trợ đổi ngay cho mình nhé!",
-    priority: 93,
+    priority: 12,
     enabled: true,
   },
   {
@@ -159,7 +159,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Sản phẩm được đổi/trả trong vòng 15 ngày tính từ ngày nhận hàng, sản phẩm cần còn nguyên tình trạng ban đầu, chưa qua sử dụng, chưa giặt tẩy và còn đầy đủ tem/tag (lưu ý đổi size theo nhu cầu có thu phí ship ạ). Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác nhé ạ!",
-    priority: 85,
+    priority: 17,
     enabled: true,
   },
   {
@@ -170,7 +170,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Dạ shop cảm ơn bạn đã tin tưởng và ủng hộ sản phẩm bên shop ạ! Nếu ưng ý bạn cho shop xin đánh giá 5 sao để nhận thêm ưu đãi cho đơn tiếp theo nhé ạ!",
-    priority: 40,
+    priority: 60,
     enabled: true,
   },
   {
@@ -181,7 +181,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Dạ shop ở Thái Nguyên, anh/chị qua xem trực tiếp được ạ. Ở xa thì shop ship FREESHIP toàn quốc ạ. Anh/chị đang ưng mẫu nào để shop tư vấn size cho mình nhé?",
-    priority: 75,
+    priority: 25,
     enabled: true,
   },
   {
@@ -192,7 +192,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Dạ form unisex, nữ mặc rất đẹp ạ. Anh/chị lấy đôi 2 áo là được giảm thêm 5% + freeship luôn ạ. Cho shop xin chiều cao, cân nặng của cả hai để shop tư vấn size chuẩn nhé!",
-    priority: 74,
+    priority: 26,
     enabled: true,
   },
   {
@@ -203,7 +203,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Dạ hình in bên shop mềm, không cộm, giặt máy thoải mái ạ. Anh/chị lộn trái áo khi giặt là hình giữ đẹp lâu nhé. Mình đang quan tâm mẫu nào ạ?",
-    priority: 73,
+    priority: 27,
     enabled: true,
   },
   {
@@ -214,7 +214,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Dạ shop hiểu ạ. Bên shop thiết kế độc quyền bởi Dream Tears, vải dày và hình in giữ lâu nên mặc được nhiều mùa. Anh/chị lấy 2 món thì được giảm thêm 5% + freeship, tính ra rẻ hơn mua lẻ ạ. Anh/chị muốn shop gợi ý combo phối đẹp không ạ?",
-    priority: 72,
+    priority: 28,
     enabled: true,
   },
   {
@@ -225,7 +225,7 @@ export const DEFAULT_AI_RULES: AiRule[] = [
     matchType: "contains",
     response:
       "Dạ anh/chị cứ cân nhắc thoải mái ạ. Anh/chị cần shop gửi thêm ảnh thật cận chất vải hay tư vấn size kỹ hơn thì cứ nhắn shop nhé ạ!",
-    priority: 71,
+    priority: 29,
     enabled: true,
   },
 ];

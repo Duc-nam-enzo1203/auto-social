@@ -2,12 +2,14 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Upload } from "lucide-react";
+import { Download, FileText, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
 import type { AiChannel, AiConfig, AiRule, OrderFormatRules } from "@/lib/ai-config";
+import { aiConfigToMarkdown, markdownToAiConfig } from "@/lib/ai-config-markdown";
 import { Badge, Field, SectionTitle, buttonClass } from "@/components/ui";
 import {
   deleteKbDocAction,
   deleteRuleAction,
+  saveFullAiConfigAction,
   saveKbDocAction,
   saveOrderFormatRulesAction,
   saveRuleAction,
@@ -51,6 +53,102 @@ export function AiKnowledgeClient({ initialConfig }: { initialConfig: AiConfig }
   const [orderRules, setOrderRules] = useState<OrderFormatRules>(initialConfig.orderFormatRules);
   const [orderRulesMsg, setOrderRulesMsg] = useState("");
 
+  // Unified 1-file (.md) editor state
+  const [editorMode, setEditorMode] = useState<"sections" | "single_file">("sections");
+  const buildUnifiedPayload = (cfg: {
+    shopContext: string;
+    tiktokContext: string;
+    metaContext: string;
+    handoffKeywords: string[];
+    rules: AiConfig["rules"];
+    kbDocs: AiConfig["kbDocs"];
+    orderFormatRules: OrderFormatRules;
+  }) => aiConfigToMarkdown(cfg);
+
+  const [singleFileText, setSingleFileText] = useState(() =>
+    buildUnifiedPayload({
+      shopContext: initialConfig.shopContext,
+      tiktokContext: initialConfig.tiktokContext,
+      metaContext: initialConfig.metaContext,
+      handoffKeywords: initialConfig.handoffKeywords,
+      rules: initialConfig.rules,
+      kbDocs: initialConfig.kbDocs,
+      orderFormatRules: initialConfig.orderFormatRules,
+    }),
+  );
+  const [singleFileError, setSingleFileError] = useState("");
+  const [singleFileMsg, setSingleFileMsg] = useState("");
+
+  function syncSingleFileFromState() {
+    const handoffKeywords = handoffText
+      .split(/[\n,]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setSingleFileText(
+      buildUnifiedPayload({
+        shopContext,
+        tiktokContext,
+        metaContext,
+        handoffKeywords,
+        rules: initialConfig.rules,
+        kbDocs: initialConfig.kbDocs,
+        orderFormatRules: orderRules,
+      }),
+    );
+    setSingleFileError("");
+    setSingleFileMsg("Đã đồng bộ nội dung mới nhất sang file .md.");
+  }
+
+  function downloadSingleFile() {
+    const blob = new Blob([singleFileText], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `autosocial-ai-config-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function handleUploadSingleFile(file: File | undefined) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result || "");
+      setSingleFileText(content);
+      setSingleFileError("");
+      setSingleFileMsg(`Đã nạp file "${file.name}". Bấm "Lưu toàn bộ từ 1 File" để áp dụng.`);
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  function handleSaveSingleFile() {
+    setSingleFileError("");
+    setSingleFileMsg("");
+    let parsed: Partial<AiConfig>;
+    try {
+      parsed = markdownToAiConfig(singleFileText, orderRules);
+    } catch (err) {
+      setSingleFileError(`Lỗi đọc file .md: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setSingleFileError("Nội dung file không hợp lệ.");
+      return;
+    }
+    startTransition(async () => {
+      await saveFullAiConfigAction(parsed);
+      if (typeof parsed.shopContext === "string") setShopContext(parsed.shopContext);
+      if (typeof parsed.tiktokContext === "string") setTiktokContext(parsed.tiktokContext);
+      if (typeof parsed.metaContext === "string") setMetaContext(parsed.metaContext);
+      if (Array.isArray(parsed.handoffKeywords)) setHandoffText(parsed.handoffKeywords.join(", "));
+      if (parsed.orderFormatRules && typeof parsed.orderFormatRules === "object") {
+        setOrderRules(parsed.orderFormatRules);
+      }
+      setSingleFileMsg("Đã lưu toàn bộ Tài liệu, Prompt, Rules & Định dạng đơn từ file .md!");
+      router.refresh();
+    });
+  }
+
   function loadRuleToForm(rule: AiRule) {
     setEditingRuleId(rule.id);
     setRuleName(rule.name);
@@ -72,7 +170,102 @@ export function AiKnowledgeClient({ initialConfig }: { initialConfig: AiConfig }
   }
 
   return (
-    <div className="grid max-w-[1280px] gap-14">
+    <div className="grid max-w-[1280px] gap-10">
+      {/* Mode switcher: Giao diện từng mục vs Chỉnh sửa tập trung 1 File */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-hairline-soft bg-canvas-soft p-4">
+        <div className="flex flex-col gap-1">
+          <strong className="text-sm">Chế độ chỉnh sửa Tài liệu &amp; Rules AI</strong>
+          <span className="text-xs text-muted">
+            Chuyển sang chế độ <strong>1 File tập trung</strong> để xem, tải xuống, nạp file hoặc sửa toàn bộ Prompt, Handoff, Rules từ khóa, KB Docs &amp; Định dạng đơn trong cùng 1 nơi.
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className={buttonClass(editorMode === "sections" ? "primary" : "ghost")}
+            onClick={() => setEditorMode("sections")}
+          >
+            Giao diện từng mục
+          </button>
+          <button
+            type="button"
+            className={buttonClass(editorMode === "single_file" ? "primary" : "ghost")}
+            onClick={() => {
+              syncSingleFileFromState();
+              setEditorMode("single_file");
+            }}
+          >
+            <FileText className="h-4 w-4" />
+            Chỉnh sửa 1 File
+          </button>
+        </div>
+      </div>
+
+      {editorMode === "single_file" ? (
+        <section className="grid gap-4 rounded-xl border border-hairline-soft bg-canvas-soft p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <SectionTitle title="Trình chỉnh sửa tập trung (1 File .md)." />
+              <p className="text-xs text-muted">
+                Viết trực tiếp bằng Markdown dễ đọc: <code># 1. Ngữ cảnh dùng chung</code> → <code># 5. Rules từ khóa</code> → <code># 6. Tài liệu Offline (KB)</code> → <code># 7. Định dạng Đơn đổi &amp; Đơn ngoài</code>. (Vẫn hỗ trợ nạp lại file <code>.json</code> nếu cần.)
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className={buttonClass("ghost")} onClick={syncSingleFileFromState}>
+                <RefreshCw className="h-4 w-4" />
+                Đồng bộ lại
+              </button>
+              <button type="button" className={buttonClass("ghost")} onClick={downloadSingleFile}>
+                <Download className="h-4 w-4" />
+                Tải 1 File (.md)
+              </button>
+              <label className={`${buttonClass("ghost")} cursor-pointer`}>
+                <Upload className="h-4 w-4" />
+                Nạp File (.md)
+                <input
+                  type="file"
+                  accept=".md,.txt,.json,text/markdown,application/json"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleUploadSingleFile(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <textarea
+            rows={28}
+            spellCheck={false}
+            value={singleFileText}
+            onChange={(e) => {
+              setSingleFileText(e.target.value);
+              setSingleFileError("");
+            }}
+            className="field font-mono text-xs leading-relaxed"
+          />
+
+          {singleFileError ? (
+            <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-400">
+              {singleFileError}
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={pending}
+              className={buttonClass("primary")}
+              onClick={handleSaveSingleFile}
+            >
+              Lưu toàn bộ từ 1 File
+            </button>
+            {singleFileMsg ? <span className="text-xs text-muted">{singleFileMsg}</span> : null}
+          </div>
+        </section>
+      ) : null}
+
       {/* 1. Shop Context & Handoff */}
       <section className="grid gap-6 md:grid-cols-[260px_minmax(0,1fr)]">
         <div>

@@ -256,14 +256,14 @@ export function searchKnowledgeBase(query, chunks = [], { productContext = '', m
       score += 0.35;
     }
 
-    // Product context alignment bonus (only when query already has strong match >= 0.45)
-    if (productTokens.size > 0 && score >= 0.45) {
+    // Product context alignment bonus (only when query already has strong match >= 0.75)
+    if (productTokens.size > 0 && score >= 0.75) {
       let prodHits = 0;
       for (const pt of productTokens) {
         if (chunkTokens.has(pt)) prodHits++;
       }
       if (prodHits > 0) {
-        score += Math.min(0.2, prodHits * 0.07);
+        score += Math.min(0.1, prodHits * 0.05);
       }
     }
 

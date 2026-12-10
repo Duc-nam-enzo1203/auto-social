@@ -30,7 +30,11 @@ export function getConversationHistoryState(messages = []) {
   const prior = messages.slice(0, -1);
   return {
     alreadyConfirmedExchange: prior.some(
-      (m) => m.sender === 'shop' && /(đổi size thành công|ghi nhận thông tin đơn đổi|đã ghi nhận đổi sang size)/i.test(m.text || '')
+      (m) =>
+        m.sender === 'shop' &&
+        /(đổi size thành công|ghi nhận thông tin đơn đổi|đã ghi nhận đổi sang size|đã lên đơn đổi|lên đơn đổi cho|đã tạo đơn đổi|đổi sang size .* cho mình rồi)/i.test(
+          m.text || ''
+        )
     ),
     alreadyReceivedTagPhoto: prior.some(
       (m) =>
@@ -53,7 +57,11 @@ export function evaluateExchangeFollowup(
   if (!Array.isArray(messages) || messages.length < 2) return null;
 
   const normMsg = (lastCustomerMessage || '').toLowerCase().trim();
-  if (/(chưa tới|chưa nhận|giao hàng|ship|hôm rồi|ngày rồi|lâu quá|bao lâu|bao giờ|khi nào|mấy ngày|hoàn|hủy|huỷ)/i.test(normMsg)) {
+  if (
+    /(chưa tới|chưa nhận|giao hàng|ship|hôm rồi|ngày rồi|lâu quá|bao lâu|bao giờ|khi nào|mấy ngày|hoàn|hủy|huỷ|bị lỗi|hàng lỗi|sản phẩm lỗi|tay áo.*lỗi|lỗi.*(?:áo|quần|tay|cổ|in|may)|bị rách|bung chỉ|bị bẩn|ố vàng|gửi nhầm|nhầm mẫu|sai mẫu|sai màu|sai size|sai sz|nhầm size|nhầm sz|(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|tróc)/i.test(
+      normMsg
+    )
+  ) {
     return null;
   }
 
@@ -140,7 +148,12 @@ export function evaluateExchangeFollowup(
     };
   }
 
-  if (lastAskPhotoIdx >= 0 && (!historyState.alreadyReceivedTagPhoto || recentMediaSinceAsk) && (isShortPhotoMessage || recentMediaSinceAsk)) {
+  if (
+    !askedWhichSize &&
+    lastAskPhotoIdx >= 0 &&
+    (!historyState.alreadyReceivedTagPhoto || recentMediaSinceAsk) &&
+    (isShortPhotoMessage || recentMediaSinceAsk)
+  ) {
     return {
       source: 'Policy: Hỏi size cần đổi',
       replyText: 'Dạ shop đã nhận được ảnh rồi ạ. Bạn muốn đổi sang size gì để shop hỗ trợ mình nhé ạ?',
@@ -369,6 +382,7 @@ export async function runConversationPipeline({
   );
   const effectiveCustomerId = customerId || conversationId || '';
   const historyState = getConversationHistoryState(messages);
+  const hasGemini = Boolean(settings.useGeminiFallback && settings.geminiApiKey);
 
   function checkExchangeOrderEligibility(detectedItem = '') {
     const res = resolveTargetOrder({
@@ -653,8 +667,11 @@ export async function runConversationPipeline({
     };
   }
 
-  // 1.5 Size Advisor
-  const sizeAdvice = adviseSize(lastCustomerMessage, productContext);
+  // 1.5 Size Advisor (skip when Gemini AI is active and customer asks multiple non-size topics in the same message)
+  const hasMultiTopicQuestion = /(chất vải|vải gì|giặt|ra màu|xù lông|co giãn|giá bao nhiêu|bao nhiêu tiền|freeship|địa chỉ|mấy ngày|bao lâu)/i.test(
+    lastCustomerMessage || ''
+  );
+  const sizeAdvice = !(hasGemini && hasMultiTopicQuestion) ? adviseSize(lastCustomerMessage, productContext) : { matched: false };
   if (sizeAdvice.matched && sizeAdvice.reply) {
     return buildSafeReplyResponse(
       {
@@ -756,14 +773,74 @@ export async function runConversationPipeline({
   ) {
     ruleResult = { matched: false };
   }
+  // AI-first routing: when Gemini AI is active and the customer asks multiple intents in one message
+  // (e.g., defect + size exchange + refund question, or wrong-size claim "mua size m mà gửi s"),
+  // let Gemini synthesize a complete, context-aware answer instead of returning a rigid single-topic template.
+  const intentCount = [
+    /(bị lỗi|hàng lỗi|bị rách|lỗi đường may|gửi nhầm|nhầm mẫu|sai mẫu)/i.test(lastCustomerMessage || ''),
+    /(đổi size|đổi sz|đổi sai|mặc rộng|mặc chật|chật quá|rộng quá)/i.test(lastCustomerMessage || ''),
+    /(hoàn hàng|hoàn tiền|trả hàng|hoàn à|có hoàn|được hoàn)/i.test(lastCustomerMessage || ''),
+    /(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|(?:sai|nhầm)\s*(?:size|sz)/i.test(lastCustomerMessage || ''),
+  ].filter(Boolean).length;
+  const isCompoundAfterSalesQuery =
+    intentCount >= 2 ||
+    /(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|(?:sai|nhầm)\s*(?:size|sz)/i.test(lastCustomerMessage || '');
+
+  if (
+    hasGemini &&
+    ruleResult.matched &&
+    isCompoundAfterSalesQuery &&
+    ['rule-exchange-damaged', 'rule-exchange-size', 'rule-refund', 'rule-refund-return', 'rule-defect-wrong-item'].includes(ruleResult.rule.id)
+  ) {
+    ruleResult = { matched: false };
+  }
   if (
     ruleResult.matched &&
-    (ruleResult.rule.id === 'rule-cancel-order' || ruleResult.rule.id === 'rule-refund') &&
+    (ruleResult.rule.id === 'rule-cancel-order' ||
+      ruleResult.rule.id === 'rule-refund' ||
+      ruleResult.rule.id === 'rule-refund-return') &&
     /(?:không muốn|k muốn|ko muốn|chứ không phải|chứ k phải|chứ ko phải|không phải|đừng)\s+(?:hủy|huỷ|hoàn|trả)/i.test(
       lastCustomerMessage
     )
   ) {
     ruleResult = { matched: false };
+  }
+  if (
+    hasGemini &&
+    ruleResult.matched &&
+    ['rule-stock', 'rule-greeting', 'rule-thanks', 'rule-5star-thanks'].includes(ruleResult.rule.id) &&
+    ((lastCustomerMessage || '').trim().length > 35 || hasMultiTopicQuestion)
+  ) {
+    ruleResult = { matched: false };
+  }
+  if (
+    historyState.alreadyConfirmedExchange &&
+    /(đợi ship|lấy hàng|gửi đơn khác|hay hoàn|đặt đơn khác|đổi luôn|giao đồ mới|trả.*ship|đúng k|đúng không|vậy là)/i.test(
+      lastCustomerMessage
+    )
+  ) {
+    const replyText =
+      'Dạ không cần hoàn hàng trên app hay đợi hàng về shop đâu ạ! Shop đã tạo đơn đổi size mới gửi đi rồi — khi shipper giao đơn mới tới, mình nhận sản phẩm size mới và đưa lại sản phẩm cũ cho shipper mang về giúp shop (đổi trực tiếp 1-1 với shipper, không cần thao tác hoàn hàng/hoàn tiền) ạ!';
+    return buildSafeReplyResponse(
+      {
+        action: 'reply',
+        source: 'rule',
+        ruleName: 'Policy: Giải thích đổi 1-1 trực tiếp với shipper',
+        replyText,
+        conversationId,
+        messageHash,
+        logEntry: {
+          type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+          source: 'Policy: Giải thích đổi 1-1 trực tiếp với shipper',
+          conversationId,
+          customerName,
+          customerMessage: lastCustomerMessage,
+          replyText,
+        },
+      },
+      lastCustomerMessage,
+      channel
+    );
   }
   if (!ruleResult.matched && Array.isArray(messages) && messages.length > 1) {
     const kocRule = rules.find((r) => r.id === 'rule-koc' && r.enabled !== false);
@@ -787,7 +864,10 @@ export async function runConversationPipeline({
       }
     }
     let replyText = ruleResult.reply;
-    if (ruleResult.rule.id === 'rule-defect-wrong-item' && hasTrailingMedia) {
+    if (
+      (ruleResult.rule.id === 'rule-defect-wrong-item' || ruleResult.rule.id === 'rule-exchange-damaged') &&
+      (hasTrailingMedia || messages.some((m) => m?.sender === 'customer' && Boolean(m.hasMedia)))
+    ) {
       replyText =
         'Dạ, shop rất xin lỗi mình vì sự cố hàng lỗi/gửi nhầm mẫu ạ! Shop đã nhận được hình ảnh mình gửi, trường hợp này mình muốn đổi về đúng sản phẩm như trên mẫu sẽ hoàn toàn KHÔNG mất phí đổi ạ. Nhân viên shop đang kiểm tra và hỗ trợ đổi miễn phí ngay cho mình nhé ạ!';
     }
@@ -817,11 +897,12 @@ export async function runConversationPipeline({
   // 2.1 Deterministic size-exchange fallback (runs only when Rules Engine didn't match, e.g. multi-bubble turns & misspellings like "sai m mà to như xl")
   if (
     channel === 'tiktok' &&
+    !(hasGemini && isCompoundAfterSalesQuery) &&
     !historyState.alreadyAskedForTagPhoto &&
     !historyState.alreadyReceivedTagPhoto &&
     !historyState.alreadyConfirmedExchange &&
     !isDeliveryQuery(matchInputText) &&
-    !/(khiếu nại|1 sao|bị rách|hàng lỗi|gửi nhầm|nhầm mẫu|sai mẫu|mất tem|hủy đơn|hoàn hàng|hoàn tiền)/i.test(
+    !/(khiếu nại|1 sao|bị rách|rách rồi|bị lỗi|hàng lỗi|gửi nhầm|nhầm mẫu|sai mẫu|sai size|sai sz|nhầm size|nhầm sz|(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|mất tem|hủy đơn|hoàn hàng|hoàn tiền)/i.test(
       matchInputText
     ) &&
     (/(đổi\s*(?:size|sz|sai|kích\s*cỡ)|mặc\s*(?:rộng|chật)|hơi\s*(?:rộng|chật|ngắn)|(?:to|rộng|chật|bé|nhỏ)\s*(?:quá|như))/i.test(
@@ -863,7 +944,6 @@ export async function runConversationPipeline({
     /^(không|k\b|ko\b|ý mình|ý em|nhầm|không phải|k phải)/i.test((lastCustomerMessage || '').trim()) ||
     /(chứ không phải|chứ k phải|chứ ko phải)/i.test(lastCustomerMessage || '');
 
-  const hasGemini = Boolean(settings.useGeminiFallback && settings.geminiApiKey);
   if (settings.useLocalKb !== false && !isClarification) {
     const minKbScore = hasGemini ? Math.max(settings.kbMinScore ?? 0.45, 0.88) : (settings.kbMinScore ?? 0.45);
     const kbResult = searchKnowledgeBase(lastCustomerMessage, kbChunks, {

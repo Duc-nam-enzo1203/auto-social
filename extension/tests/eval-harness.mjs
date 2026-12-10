@@ -38,6 +38,19 @@ const EVAL_CASES = [
     check: (res) => res.action === 'reply' && res.source === 'size_chart' && /size M/i.test(res.replyText),
   },
   {
+    name: 'Thẻ SP Quần Dài Vải Gió Nhăn 4 Size (MSP : QN5) + 1m72 65kg -> nhận diện Quần Dài 4 Size M (KHÔNG Tư vấn chung)',
+    input: {
+      lastCustomerMessage: '1m72 65kg mặc size nào',
+      productContext:
+        'Sản phẩm Quần Dài Nam Đen Loca Brand , False Memory , Chất Vải Gió Nhăn Cao Cấp Đã Qua Xử Lí Phong Cách Đường Phố , Có 4 Size Số , MSP : QN5 319.130₫ Đã bán 324',
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      res.source === 'size_chart' &&
+      res.chartName !== 'Tư vấn chung' &&
+      /size M/i.test(res.replyText),
+  },
+  {
     name: 'Tư vấn size Hoodie 1m76 78kg',
     input: { lastCustomerMessage: 'Mình 78kg mặc áo hoodie size gì', productContext: 'Áo Hoodie' },
     check: (res) => res.action === 'reply' && res.source === 'size_chart' && /size XL/i.test(res.replyText) && !/tăng 1 size/i.test(res.replyText),
@@ -374,6 +387,73 @@ const EVAL_CASES = [
       ],
     },
     check: (res) => res.action === 'handoff' && /Trả hàng\/hoàn tiền/i.test(res.reason),
+  },
+  {
+    name: 'Đã chốt đổi size thành công -> khách hỏi "đợi ship lấy hàng hay hoàn tiền đặt đơn khác ạ" -> giải thích đổi 1-1 với shipper (KHÔNG kêu hoàn hàng)',
+    input: {
+      lastCustomerMessage: 'Bây h đợi ship lên lấy hàng r hàng về bên đó thì b mới gửi đơn khác lên đây đúng k ạ hay hoàn tiền về cho mình mình đặt đơn khác ạ',
+      orderContext: 'Đơn #587590702162740411 | Trạng thái: Đã giao',
+      messages: [
+        { sender: 'shop', text: 'Dạ, shop đã hỗ trợ đổi size thành công cho mình rồi ạ, mình vui lòng đợi đơn hàng mới ship giao và đổi trả nhận sản phẩm size mới lại và không cần thao tác hoàn hàng.' },
+        { sender: 'customer', text: 'Bây h đợi ship lên lấy hàng r hàng về bên đó thì b mới gửi đơn khác lên đây đúng k ạ hay hoàn tiền về cho mình mình đặt đơn khác ạ' },
+      ],
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      /không cần hoàn hàng/i.test(res.replyText) &&
+      /đổi trực tiếp 1-1/i.test(res.replyText) &&
+      res.ruleId !== 'rule-refund',
+  },
+  {
+    name: 'hyen5866: Khách gửi video + "lí do là tay áo bị lỗi na" sau khi đã hỏi size -> xử lý hàng lỗi miễn phí (KHÔNG lặp lại hỏi size)',
+    input: {
+      lastCustomerMessage: 'lí do là tay áo bị lỗi na',
+      orderContext: 'Đơn #587590702162799999 | Trạng thái: Đã giao',
+      messages: [
+        { sender: 'shop', text: 'Mình vui lòng cho shop xin ảnh sản phẩm còn nguyên tem mác ạ.' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'shop', text: 'Dạ shop đã nhận được ảnh rồi ạ. Bạn muốn đổi sang size gì để shop hỗ trợ mình nhé ạ?' },
+        { sender: 'customer', text: 'lí do là tay áo bị lỗi na' },
+      ],
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      res.ruleId === 'rule-defect-wrong-item' &&
+      /KHÔNG mất phí đổi/i.test(res.replyText) &&
+      !/đổi sang size gì/i.test(res.replyText),
+  },
+  {
+    name: 'Câu hỏi dài có kèm "cảm ơn shop" -> KHÔNG trả lời nhầm rule cảm ơn 5 sao',
+    input: {
+      lastCustomerMessage: 'Áo này giặt máy có bị xù lông hay ra màu không ạ, cảm ơn shop',
+    },
+    check: (res) => res.action === 'skip' && res.reason === 'no_rule_and_no_ai',
+  },
+  {
+    name: 'Nhân viên gõ tay "ok shop đã lên đơn đổi cho bạn rồi nhé" + khách hỏi "Sz M ạ" -> nhận diện đã chốt đổi size',
+    input: {
+      lastCustomerMessage: 'Sz M ạ',
+      orderContext: 'Đơn #587590702162799999 | Trạng thái: Đã giao',
+      messages: [
+        { sender: 'shop', text: 'ok shop đã lên đơn đổi cho bạn rồi nhé' },
+        { sender: 'customer', text: 'Sz M ạ' },
+      ],
+    },
+    check: (res) => res.action === 'reply' && /đã ghi nhận đổi sang size M/i.test(res.replyText),
+  },
+  {
+    name: 'ngoclong280212: Đã xin ảnh -> khách gửi ảnh + "mua size m mà gửi s" -> KHÔNG chốt nhầm đổi size thành công',
+    input: {
+      lastCustomerMessage: 'mua size m mà gửi s',
+      orderContext: 'Đơn #587663026205984566 | Phân loại: Màu Đen, S (50kg - 59kg)',
+      messages: [
+        { sender: 'shop', text: 'Mình vui lòng cho shop xin ảnh sản phẩm còn nguyên tem mác ạ' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'customer', text: 'tớ mua size mà shop' },
+        { sender: 'customer', text: 'mua size m mà gửi s' },
+      ],
+    },
+    check: (res) => res.action === 'skip' && res.reason === 'no_rule_and_no_ai',
   },
   {
     name: 'Câu hỏi ngoài kịch bản: "Chất vải này giặt máy có bị ra màu không ạ?" -> đẩy sang AI',

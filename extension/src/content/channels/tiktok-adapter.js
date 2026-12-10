@@ -331,8 +331,12 @@
           : 'shop'
         : 'customer';
       const textEl = queryFirst(activeSelectors.messageText, el);
-      const text = (textEl ? textEl.textContent : el.textContent || '').trim();
-      const mediaEl = queryFirst(activeSelectors.messageMedia, el);
+      const fullElText = (el.innerText || el.textContent || '').trim();
+      const text = (textEl ? textEl.textContent : fullElText).trim();
+      const isOrderOrProductCard =
+        (/(?:ID đơn hàng|Order ID)\s*[:：]?\s*\d{8,}/i.test(fullElText) && /(Trạng thái|Xem chi tiết)/i.test(fullElText)) ||
+        (/₫/.test(fullElText) && /(sản phẩm|đã bán)/i.test(fullElText));
+      const mediaEl = isOrderOrProductCard ? null : queryFirst(activeSelectors.messageMedia, el);
       const hasMedia = Boolean(mediaEl);
       const mediaUrl =
         mediaEl && mediaEl.tagName === 'IMG' ? mediaEl.currentSrc || mediaEl.src || '' : '';

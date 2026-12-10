@@ -95,9 +95,9 @@ export function matchRule(messageText, rules = [], channel = '') {
         if (normalized === kw) {
           return { matched: true, rule, reply: rule.reply };
         }
-      } else if (matchType === 'exact_or_contains') {
+      } else if (matchType === 'exact_or_contains' || rule.id === 'rule-thanks' || rule.id === 'rule-5star-thanks') {
         // Only match short greetings/thanks so long questions aren't hijacked
-        if (normalized === kw || (normalized.length <= 25 && normalized.includes(kw))) {
+        if (normalized === kw || (normalized.length <= 30 && normalized.includes(kw))) {
           return { matched: true, rule, reply: rule.reply };
         }
       } else {

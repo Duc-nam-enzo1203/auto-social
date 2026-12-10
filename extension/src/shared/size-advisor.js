@@ -143,8 +143,16 @@ export function detectProductChart(messageText, productContext = '') {
       for (const alias of chart.aliases) {
         if (!includeShortCodes && alias.length <= 2) continue;
         if (includeShortCodes && alias.length > 2) continue;
-        const re = new RegExp(`\\b${alias.replace(/\s+/g, '\\s+')}\\b`, 'i');
+        const pattern =
+          alias.length <= 2
+            ? `\\b${alias}\\d*\\b`
+            : `\\b${alias.replace(/\s+/g, '\\s+')}\\b`;
+        const re = new RegExp(pattern, 'i');
         if (re.test(text)) {
+          // Distinguish 4-size windbreaker/kaki long pants (QN2, QN5...) from 3-size fleece pants (Quần Nỉ)
+          if (key === 'quan_ni' && /\b(4 size|vai gio|gio nhan|kaki)\b/i.test(text) && !/\b(vai ni|quan ni|ong suong)\b/i.test(text)) {
+            return SIZE_CHARTS.cargo;
+          }
           return chart;
         }
       }

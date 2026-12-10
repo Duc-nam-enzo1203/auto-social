@@ -886,3 +886,42 @@ test('review-client lists pending reviews, marks results, and builds policy-safe
   const parsedIds = parseManualOrderIds('#587331850590848297, 587214700939085645;\n587331850590848297  587511604766869080\nabc');
   assert.deepEqual(parsedIds, ['587331850590848297', '587214700939085645', '587511604766869080']);
 });
+
+test('AI-first routing sends compound after-sales queries to Gemini AI with decision-tree prompt', async () => {
+  let capturedPrompt = '';
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'compound-1',
+      customerName: 'Khách A',
+      lastCustomerMessage: 'Đơn này của tôi bị lỗi, rách rồi. giờ tôi muốn đổi size hoặc bạn hỗ trợ tôi như nào, hoàn à?',
+      messages: [
+        {
+          sender: 'customer',
+          text: 'Đơn này của tôi bị lỗi, rách rồi. giờ tôi muốn đổi size hoặc bạn hỗ trợ tôi như nào, hoàn à?',
+        },
+      ],
+      orderContext: 'Đơn #587663026205984566 | Phân loại: Màu Đen, S (50kg - 59kg) | Trạng thái: Đã giao',
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'copilot',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+    },
+    generateAiReply: async ({ settings, conversation }) => {
+      capturedPrompt = buildSystemInstruction(settings) + '\n' + buildConversationPrompt(conversation);
+      return {
+        shouldHandoff: false,
+        handoffReason: '',
+        confidence: 'high',
+        reply: 'Dạ shop xin lỗi mình vì sản phẩm bị lỗi rách ạ! Mình gửi giúp shop ảnh/video chỗ lỗi để shop hỗ trợ đổi miễn phí 1-1 (có thể đổi sang size mình cần nếu còn hàng) mà không cần hoàn tiền trên app nhé ạ.',
+      };
+    },
+  });
+
+  assert.equal(res.action, 'reply');
+  assert.equal(res.source, 'gemini');
+  assert.match(capturedPrompt, /CÂY QUYẾT ĐỊNH NGHIỆP VỤ/);
+  assert.match(capturedPrompt, /THÔNG TIN ĐƠN HÀNG HIỂN THỊ/);
+});
