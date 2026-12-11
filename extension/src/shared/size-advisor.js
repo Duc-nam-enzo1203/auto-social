@@ -240,6 +240,15 @@ export function adviseSize(messageText, productContext = '') {
     };
   }
 
+  if (metrics.weightKg !== null && metrics.weightKg < 45) {
+    return {
+      matched: true,
+      chartName: chart?.name || 'Ngoài bảng size (<45kg)',
+      reply:
+        'Dạ hiện tại các mẫu bên shop size nhỏ nhất là S (phù hợp tối thiểu từ 45kg) nên với cân nặng của mình mặc sẽ bị rộng ạ. Rất xin lỗi mình vì shop chưa có size nhỏ hơn phù hợp với mình rồi ạ!',
+    };
+  }
+
   if (chart && hasMetrics) {
     const rec = pickBestRow(chart, metrics);
     if (rec) {

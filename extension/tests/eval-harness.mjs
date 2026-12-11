@@ -88,6 +88,19 @@ const EVAL_CASES = [
     check: (res) => res.action === 'reply' && /85kg/.test(res.replyText) && /chật|chưa có size/i.test(res.replyText),
   },
   {
+    name: 'Khách <45kg (39kg / 37kg) -> từ chối khéo vì S tối thiểu 45kg (KHÔNG báo vừa S)',
+    input: { lastCustomerMessage: '1m52 39kg mặc size nào vừa ạ' },
+    check: (res) => res.action === 'reply' && /45kg/.test(res.replyText) && /rộng|chưa có size nhỏ hơn/i.test(res.replyText),
+  },
+  {
+    name: 'Khách <45kg (37kg) trên Sweater -> từ chối khéo vì <45kg',
+    input: {
+      lastCustomerMessage: '37kg mặc vừa không shop',
+      productContext: 'Áo Sweater Cổ Tròn BEYOND',
+    },
+    check: (res) => res.action === 'reply' && /45kg/.test(res.replyText) && /rộng|chưa có size nhỏ hơn/i.test(res.replyText),
+  },
+  {
     name: 'KOC nhắn trước rồi gửi "Đây là kênh em ạ" -> nhận diện KOC từ lịch sử chat',
     input: {
       lastCustomerMessage: 'Đây là kênh em ạ',

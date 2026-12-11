@@ -926,3 +926,135 @@ test('AI-first routing sends compound after-sales queries to Gemini AI with deci
   assert.match(capturedPrompt, /CÂY QUYẾT ĐỊNH NGHIỆP VỤ/);
   assert.match(capturedPrompt, /THÔNG TIN ĐƠN HÀNG HIỂN THỊ/);
 });
+
+test('White-label mode disables built-in size advisor & exchange flow and delegates to Gemini + .md docs', async () => {
+  let capturedSystem = '';
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'wl-1',
+      customerName: 'Khách Spa',
+      lastCustomerMessage: 'Mình 39kg dùng liệu trình nào phù hợp ạ?',
+      messages: [{ sender: 'customer', text: 'Mình 39kg dùng liệu trình nào phù hợp ạ?' }],
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'copilot',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+      useBuiltinSizeAdvisor: false,
+      useBuiltinExchangeFlow: false,
+      shopName: 'Spa ABC',
+      shopPrompt: 'Tư vấn liệu trình spa theo tài liệu.',
+      shopFaq: 'Gói cơ bản 500k.',
+    },
+    generateAiReply: async ({ settings }) => {
+      capturedSystem = buildSystemInstruction(settings);
+      return {
+        shouldHandoff: false,
+        shouldStar: false,
+        handoffReason: '',
+        confidence: 'high',
+        reply: 'Dạ Spa ABC gửi mình liệu trình phù hợp theo tài liệu của shop ạ!',
+      };
+    },
+  });
+
+  assert.equal(res.action, 'reply');
+  assert.equal(res.source, 'gemini');
+  assert.match(capturedSystem, /CHẾ ĐỘ ĐA NGÀNH THEO TÀI LIỆU SHOP/);
+  assert.ok(!/85kg|20\.000đ/.test(capturedSystem));
+});
+
+test('Channel-specific tiktokPrompt and metaPrompt are injected into Gemini systemInstruction', () => {
+  const tikPrompt = buildSystemInstruction({
+    shopName: 'Dream Tears',
+    channel: 'tiktok',
+    shopPrompt: 'Chung',
+    tiktokPrompt: 'Combo 2 bộ chọn 2 size thì note lại trong ghi chú đơn hàng.',
+    metaPrompt: 'Meta only',
+  });
+  assert.match(tikPrompt, /note lại trong ghi chú đơn hàng/);
+  assert.ok(!/Meta only/.test(tikPrompt));
+
+  const metaPrompt = buildSystemInstruction({
+    shopName: 'Dream Tears',
+    channel: 'meta',
+    shopPrompt: 'Chung',
+    tiktokPrompt: 'TikTok only',
+    metaPrompt: 'Freeship toàn quốc trên Fanpage.',
+  });
+  assert.match(metaPrompt, /Freeship toàn quốc trên Fanpage/);
+  assert.ok(!/TikTok only/.test(metaPrompt));
+});
+
+test('yangyang_16601: Wrong-color complaint + photo + order ID does NOT ask for exchange size', async () => {
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'yangyang-16601',
+      customerName: 'yangyang_16601',
+      lastCustomerMessage: '587622592176424243',
+      orderContext: 'Đơn #587622592176424243 | Phân loại: Màu Kem, XL (78kg - 85Kg) | Trạng thái: Đã giao hàng',
+      messages: [
+        { sender: 'customer', text: 'Sai màu shop ơi' },
+        { sender: 'shop', text: 'dạ bạn cho mình xin ảnh ạ' },
+        { sender: 'customer', text: '', hasMedia: true },
+        { sender: 'shop', text: 'dạ mình đổi lại nha' },
+        { sender: 'customer', text: '587622592176424243' },
+      ],
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'copilot',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+    },
+    generateAiReply: async () => ({
+      shouldHandoff: false,
+      shouldStar: true,
+      handoffReason: '',
+      confidence: 'high',
+      reply: 'Dạ shop đã nhận được ảnh và mã đơn #587622592176424243 (Màu Kem, XL) rồi ạ. Shop hỗ trợ đổi lại đúng Màu Kem miễn phí 1-1 cho mình nhé ạ!',
+    }),
+  });
+
+  assert.equal(res.action, 'reply');
+  assert.equal(res.source, 'gemini');
+  assert.equal(res.shouldStar, true);
+  assert.ok(!/đổi sang size gì/i.test(res.replyText));
+});
+
+test('Combo 2 sets with different sizes ("mua combo 2 bộ khác size nhau được không") routes to Gemini with tiktokPrompt', async () => {
+  let capturedSystem = '';
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'combo-2size',
+      customerName: 'Khách Combo',
+      lastCustomerMessage: 'mua combo 2 bộ khác size nhau được không',
+      messages: [{ sender: 'customer', text: 'mua combo 2 bộ khác size nhau được không' }],
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'copilot',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+      tiktokPrompt: 'Đối với khách hàng muốn đặt 2 size đối với combo 2 bộ thì khách hàng có thể note lại trong ghi chú đơn hàng',
+    },
+    generateAiReply: async ({ settings }) => {
+      capturedSystem = buildSystemInstruction(settings);
+      return {
+        shouldHandoff: false,
+        shouldStar: false,
+        handoffReason: '',
+        confidence: 'high',
+        reply: 'Dạ được ạ! Bạn đặt combo 2 bộ rồi note lại 2 size muốn lấy trong phần ghi chú đơn hàng giúp shop nhé ạ.',
+      };
+    },
+  });
+
+  assert.equal(res.action, 'reply');
+  assert.equal(res.source, 'gemini');
+  assert.match(capturedSystem, /note lại trong ghi chú đơn hàng/);
+});

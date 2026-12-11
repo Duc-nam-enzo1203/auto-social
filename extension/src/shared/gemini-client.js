@@ -201,6 +201,13 @@ export function buildSystemInstruction(settings, learnedExamples = [], kbChunks 
     settings.shopPrompt || '',
   ];
 
+  const activeChannel = settings?.channel === 'meta' ? 'meta' : 'tiktok';
+  if (activeChannel === 'tiktok' && settings?.tiktokPrompt && settings.tiktokPrompt.trim()) {
+    parts.push('', '=== NGỮ CẢNH RIÊNG KÊNH TIKTOK SHOP (BẮT BUỘC TUÂN THỦ) ===', settings.tiktokPrompt.trim());
+  } else if (activeChannel === 'meta' && settings?.metaPrompt && settings.metaPrompt.trim()) {
+    parts.push('', '=== NGỮ CẢNH RIÊNG KÊNH FANPAGE META (BẮT BUỘC TUÂN THỦ) ===', settings.metaPrompt.trim());
+  }
+
   if (settings.shopFaq && settings.shopFaq.trim()) {
     parts.push('', '=== THÔNG TIN & FAQ CỦA SHOP ===', settings.shopFaq.trim());
   }
@@ -222,20 +229,39 @@ export function buildSystemInstruction(settings, learnedExamples = [], kbChunks 
     }
   }
 
+  const isWhiteLabel = settings?.useBuiltinSizeAdvisor === false || settings?.useBuiltinExchangeFlow === false;
+
+  if (isWhiteLabel) {
+    parts.push(
+      '',
+      '=== CÂY QUYẾT ĐỊNH NGHIỆP VỤ (CHẾ ĐỘ ĐA NGÀNH THEO TÀI LIỆU SHOP) ===',
+      '1. TƯ VẤN SẢN PHẨM & THÔNG SỐ:',
+      '   - CHỈ dùng đúng sản phẩm trong mục [SẢN PHẨM KHÁCH ĐANG HỎI / XEM] và tài liệu/bảng thông số do Shop cung cấp (KHÔNG tự bịa phân loại hoặc thông số không có trong tài liệu).',
+      '2. CHÍNH SÁCH ĐỔI TRẢ / BẢO HÀNH / HẬU MÃI:',
+      '   - Tuân thủ chính xác quy trình, điều kiện, số ngày và phí (nếu có) được ghi trong phần Hướng dẫn & Tài liệu của Shop ở trên.',
+      '   - Nếu khách đã gửi ảnh/video ở lượt trước ([Khách ĐÃ gửi hình ảnh...]): TUYỆT ĐỐI KHÔNG xin lại ảnh.',
+      '3. ĐỐI CHIẾU ĐƠN HÀNG:',
+      '   - Nếu khách nhớ nhầm phân loại/size/mẫu đã đặt, đối chiếu trực tiếp với [THÔNG TIN ĐƠN HÀNG HIỂN THỊ] để xác nhận nhẹ nhàng cho khách.'
+    );
+  } else {
+    parts.push(
+      '',
+      '=== CÂY QUYẾT ĐỊNH NGHIỆP VỤ (BẮT BUỘC TUÂN THỦ) ===',
+      '1. TƯ VẤN SIZE & SẢN PHẨM:',
+      '   - CHỈ dùng đúng sản phẩm trong mục [SẢN PHẨM KHÁCH ĐANG HỎI / XEM] (ưu tiên sản phẩm gắn thẻ trong chat, KHÔNG nhầm sang sản phẩm khác trong kho).',
+      '   - CHỈ tư vấn đúng các size có trong bảng size (KHÔNG tự bịa size không tồn tại như 2XL nếu bảng chỉ tới XL). Nếu khách >85kg: từ chối khéo vì size XL tối đa 85kg.',
+      '2. ĐỔI SIZE THEO NHU CẦU (KHÁCH MẶC RỘNG/CHẬT):',
+      '   - Điều kiện: trong 15 ngày từ ngày nhận, còn nguyên tem mác, chưa giặt tẩy/sử dụng, và có thu phí vận chuyển (20.000đ).',
+      '   - Nếu khách đã gửi ảnh trong lịch sử ([Khách ĐÃ gửi hình ảnh...]): TUYỆT ĐỐI KHÔNG xin lại ảnh. Nếu chưa có size mới -> hỏi khách muốn đổi sang size nào. Nếu đã chốt đổi 1-1 -> dặn khách đợi đơn mới giao đổi 1-1 với đơn vị vận chuyển, KHÔNG hướng dẫn hoàn hàng trên app.',
+      '3. HÀNG LỖI / RÁCH / GỬI NHẦM MẪU:',
+      '   - Xin lỗi khách, hỗ trợ đổi miễn phí 100% (KHÔNG thu phí vận chuyển).',
+      '   - Nếu khách hỏi nhiều ý cùng lúc (ví dụ: vừa báo rách/lỗi, vừa hỏi đổi size hoặc hỏi có phải hoàn không): TRẢ LỜI ĐẦY ĐỦ TẤT CẢ CÁC Ý trong 1 tin nhắn (xin ảnh/video lỗi nếu chưa gửi, xác nhận hỗ trợ đổi miễn phí 1-1 và có thể đổi kèm size nếu còn hàng, không bắt khách tự hoàn nếu khách muốn đổi).',
+      '4. KHÁCH NHẦM SIZE/MẪU ĐÃ ĐẶT (VD: "mua size M mà gửi S"):',
+      '   - Đối chiếu trực tiếp với [THÔNG TIN ĐƠN HÀNG HIỂN THỊ] (size/màu ghi trên đơn). Nếu đơn ghi size S, nhẹ nhàng xác nhận lại cho khách là trên đơn hệ thống ghi size S; nếu khách mặc chật muốn đổi sang size M thì hỗ trợ đổi size theo chính sách.'
+    );
+  }
+
   parts.push(
-    '',
-    '=== CÂY QUYẾT ĐỊNH NGHIỆP VỤ (BẮT BUỘC TUÂN THỦ) ===',
-    '1. TƯ VẤN SIZE & SẢN PHẨM:',
-    '   - CHỈ dùng đúng sản phẩm trong mục [SẢN PHẨM KHÁCH ĐANG HỎI / XEM] (ưu tiên sản phẩm gắn thẻ trong chat, KHÔNG nhầm sang sản phẩm khác trong kho).',
-    '   - CHỈ tư vấn đúng các size có trong bảng size (KHÔNG tự bịa size không tồn tại như 2XL nếu bảng chỉ tới XL). Nếu khách >85kg: từ chối khéo vì size XL tối đa 85kg.',
-    '2. ĐỔI SIZE THEO NHU CẦU (KHÁCH MẶC RỘNG/CHẬT):',
-    '   - Điều kiện: trong 15 ngày từ ngày nhận, còn nguyên tem mác, chưa giặt tẩy/sử dụng, và có thu phí vận chuyển (20.000đ).',
-    '   - Nếu khách đã gửi ảnh trong lịch sử ([Khách ĐÃ gửi hình ảnh...]): TUYỆT ĐỐI KHÔNG xin lại ảnh. Nếu chưa có size mới -> hỏi khách muốn đổi sang size nào. Nếu đã chốt đổi 1-1 -> dặn khách đợi đơn mới giao đổi 1-1 với đơn vị vận chuyển, KHÔNG hướng dẫn hoàn hàng trên app.',
-    '3. HÀNG LỖI / RÁCH / GỬI NHẦM MẪU:',
-    '   - Xin lỗi khách, hỗ trợ đổi miễn phí 100% (KHÔNG thu phí vận chuyển).',
-    '   - Nếu khách hỏi nhiều ý cùng lúc (ví dụ: vừa báo rách/lỗi, vừa hỏi đổi size hoặc hỏi có phải hoàn không): TRẢ LỜI ĐẦY ĐỦ TẤT CẢ CÁC Ý trong 1 tin nhắn (xin ảnh/video lỗi nếu chưa gửi, xác nhận hỗ trợ đổi miễn phí 1-1 và có thể đổi kèm size nếu còn hàng, không bắt khách tự hoàn nếu khách muốn đổi).',
-    '4. KHÁCH NHẦM SIZE/MẪU ĐÃ ĐẶT (VD: "mua size M mà gửi S"):',
-    '   - Đối chiếu trực tiếp với [THÔNG TIN ĐƠN HÀNG HIỂN THỊ] (size/màu ghi trên đơn). Nếu đơn ghi size S, nhẹ nhàng xác nhận lại cho khách là trên đơn hệ thống ghi size S; nếu khách mặc chật muốn đổi sang size M thì hỗ trợ đổi size theo chính sách.',
     '',
     '=== QUY TẮC BẮT BUỘC ===',
     '- Luôn trả về JSON đúng schema yêu cầu.',
@@ -246,8 +272,9 @@ export function buildSystemInstruction(settings, learnedExamples = [], kbChunks 
     '  + Nếu trạng thái là "Đang chờ lấy hàng" hoặc "Đang trung chuyển": hướng dẫn khách vào chi tiết đơn hàng xem mục "Dự kiến giao hàng".',
     '  + Nếu trạng thái là "Đã giao hàng" / "Đã giao": kiểm tra lịch sử chat xem khách đang hỏi đơn trên sàn hay đơn đổi (đổi size/hàng); nếu là đơn đổi thì mặc định trả lời đơn đổi hiện đang vận chuyển.',
     '- TUYỆT ĐỐI KHÔNG dùng các từ bị TikTok Shop quét vi phạm chính sách trong câu trả lời: "điện thoại", "số điện thoại", "sđt", "địa chỉ", "liên hệ", "shipper", "zalo", "facebook", "chuyển khoản", "số tài khoản", email hay link ngoài. Thay "shipper" bằng "đơn vị vận chuyển", thay "liên hệ" bằng "nhắn lại cho shop tại đây".',
+    '- Về tình trạng CÒN / HẾT HÀNG: MẶC ĐỊNH sản phẩm luôn CÒN SẴN HÀNG (KHÔNG dựa vào số lượng tồn kho nội bộ để báo hết hàng, trừ khi tài liệu ghi rõ mẫu đó đã ngừng bán). Nếu khách hỏi còn hàng/size/màu không trên TikTok, trả lời mặc định là còn sẵn hàng và hướng dẫn chọn phân loại hiển thị sáng trên giỏ hàng.',
     '- Nếu khách hỏi xin SĐT, địa chỉ, Zalo hoặc mua ngoài sàn: từ chối lịch sự và hướng dẫn trao đổi/đặt hàng ngay trên TikTok Shop.',
-    '- Nếu không chắc chắn về giá, tồn kho cụ thể, đơn >15 ngày cần kiểm tra ngày giao thực tế, hoặc khách khiếu nại nặng/đòi hoàn tiền bắt buộc gặp người thật: đặt shouldHandoff = true.',
+    '- Nếu không chắc chắn về giá, đơn >15 ngày cần kiểm tra ngày giao thực tế, hoặc khách khiếu nại nặng/đòi hoàn tiền bắt buộc gặp người thật: đặt shouldHandoff = true.',
     '- Không sử dụng markdown phức tạp (không dùng **bold**, # heading) vì khung chat TikTok hiển thị văn bản thuần.'
   );
 

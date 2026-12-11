@@ -486,7 +486,7 @@ export async function buildSyncBundle() {
     .slice(0, 40)
     .map(
       (p) =>
-        `${p.name} (${p.sku}) | Phân loại: ${p.variants || "Mặc định"} | Tồn: ${p.stock} | Giá TikTok: ${p.price}đ${p.externalPrice ? ` | Giá ngoài (Fanpage): ${p.externalPrice}đ` : ""}`,
+        `${p.name} (${p.sku}) | Phân loại: ${p.variants || "Mặc định"} | Giá TikTok: ${p.price}đ${p.externalPrice ? ` | Giá ngoài (Fanpage): ${p.externalPrice}đ` : ""}`,
     )
     .join("\n");
 

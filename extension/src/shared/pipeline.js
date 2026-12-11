@@ -57,11 +57,27 @@ export function evaluateExchangeFollowup(
   if (!Array.isArray(messages) || messages.length < 2) return null;
 
   const normMsg = (lastCustomerMessage || '').toLowerCase().trim();
+  const defectOrWrongItemRe =
+    /(bị lỗi|hàng lỗi|sản phẩm lỗi|tay áo.*lỗi|lỗi.*(?:áo|quần|tay|cổ|in|may)|bị rách|rách rồi|bung chỉ|bị bẩn|ố vàng|gửi nhầm|nhầm mẫu|sai mẫu|sai màu|nhầm màu|sai size|sai sz|nhầm size|nhầm sz|(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|tróc)/i;
   if (
-    /(chưa tới|chưa nhận|giao hàng|ship|hôm rồi|ngày rồi|lâu quá|bao lâu|bao giờ|khi nào|mấy ngày|hoàn|hủy|huỷ|bị lỗi|hàng lỗi|sản phẩm lỗi|tay áo.*lỗi|lỗi.*(?:áo|quần|tay|cổ|in|may)|bị rách|bung chỉ|bị bẩn|ố vàng|gửi nhầm|nhầm mẫu|sai mẫu|sai màu|sai size|sai sz|nhầm size|nhầm sz|(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|tróc)/i.test(
+    /(chưa tới|chưa nhận|giao hàng|ship|hôm rồi|ngày rồi|lâu quá|bao lâu|bao giờ|khi nào|mấy ngày|hoàn|hủy|huỷ)/i.test(
       normMsg
-    )
+    ) ||
+    defectOrWrongItemRe.test(normMsg)
   ) {
+    return null;
+  }
+
+  // Also bail out if recent customer messages in this conversation are about a defect / wrong color / wrong item
+  // (e.g. "Sai màu shop ơi" -> shop: "cho xin ảnh" -> customer sends photo + order ID)
+  const recentCustomerMsgs = messages
+    .filter((m) => m?.sender === 'customer')
+    .slice(-8)
+    .map((m) => (m?.text || '').toLowerCase());
+  const customerMentionedSizeExchange = recentCustomerMsgs.some((t) =>
+    /(đổi\s*(?:size|sz|kích\s*cỡ)|mặc\s*(?:rộng|chật)|hơi\s*(?:rộng|chật|ngắn))/i.test(t)
+  );
+  if (!customerMentionedSizeExchange && recentCustomerMsgs.some((t) => defectOrWrongItemRe.test(t))) {
     return null;
   }
 
@@ -332,6 +348,52 @@ export function extractExchangeFromConversation(conv = {}) {
   };
 }
 
+function buildRewrittenQuery(messages = [], lastCustomerMessage = '', productContext = '') {
+  const recentCustomer = (Array.isArray(messages) ? messages : [])
+    .filter((m) => m?.sender === 'customer' && m?.text)
+    .slice(-3)
+    .map((m) => String(m.text).trim());
+  const taggedProduct = String(productContext || '').split('=== KHO SẢN PHẨM')[0].trim();
+  const base = recentCustomer.length > 0 ? recentCustomer.join(' ') : String(lastCustomerMessage || '').trim();
+  return [base, taggedProduct.slice(0, 180)].filter(Boolean).join(' ').trim();
+}
+
+function filterRelevantProductCatalog(productContext = '', queryText = '', topK = 3) {
+  const raw = String(productContext || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/(===\s*KHO SẢN PHẨM[^=\n]*===\s*\n?)([\s\S]*)$/i);
+  if (!match) return raw;
+
+  const prefix = raw.slice(0, match.index).trim();
+  const header = match[1].trim();
+  const lines = match[2]
+    .split('\n')
+    .map((l) => l.replace(/\|\s*Tồn:\s*\d+\s*/gi, '').trim())
+    .filter(Boolean);
+
+  if (lines.length <= topK) {
+    return [prefix, header, ...lines].filter(Boolean).join('\n');
+  }
+
+  const normQuery = normalizeForMatch(`${prefix} ${queryText}`);
+  const qTokens = new Set(normQuery.split(' ').filter((t) => t.length >= 2));
+
+  const scored = lines.map((line, idx) => {
+    const normLine = normalizeForMatch(line);
+    let score = 0;
+    for (const tok of normLine.split(' ')) {
+      if (tok.length >= 2 && qTokens.has(tok)) score += 1;
+    }
+    return { line, score, idx };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  const topLines = scored.slice(0, topK).map((s) => s.line);
+  return [prefix, `${header} (Top ${topLines.length} SP liên quan nhất)`, ...topLines]
+    .filter(Boolean)
+    .join('\n');
+}
+
 export async function runConversationPipeline({
   payload,
   settings,
@@ -509,13 +571,16 @@ export async function runConversationPipeline({
   }
 
   // 0. Size-exchange multi-turn follow-up
-  const exchangeFollowup = evaluateExchangeFollowup(
-    messages,
-    lastCustomerMessage,
-    hasMediaOnly,
-    hasTrailingMedia,
-    productContext
-  );
+  const exchangeFollowup =
+    settings.useBuiltinExchangeFlow !== false
+      ? evaluateExchangeFollowup(
+        messages,
+        lastCustomerMessage,
+        hasMediaOnly,
+        hasTrailingMedia,
+        productContext
+      )
+      : null;
   if (exchangeFollowup) {
     const alreadyConfirmedTagEarlier = messages
       .slice(0, -1)
@@ -670,11 +735,14 @@ export async function runConversationPipeline({
     };
   }
 
-  // 1.5 Size Advisor (skip when Gemini AI is active and customer asks multiple non-size topics in the same message)
-  const hasMultiTopicQuestion = /(chất vải|vải gì|giặt|ra màu|xù lông|co giãn|giá bao nhiêu|bao nhiêu tiền|freeship|địa chỉ|mấy ngày|bao lâu)/i.test(
+  // 1.5 Size Advisor (skip when disabled for white-label/multi-industry, or when Gemini AI is active and customer asks multiple non-size topics)
+  const hasMultiTopicQuestion = /(chất vải|vải gì|giặt|ra màu|xù lông|co giãn|giá bao nhiêu|bao nhiêu tiền|freeship|địa chỉ|mấy ngày|bao lâu|combo|2\s*bộ|hai\s*bộ|2\s*size|hai\s*size|khác\s*size|ghi\s*chú|note)/i.test(
     lastCustomerMessage || ''
   );
-  const sizeAdvice = !(hasGemini && hasMultiTopicQuestion) ? adviseSize(lastCustomerMessage, productContext) : { matched: false };
+  const sizeAdvice =
+    settings.useBuiltinSizeAdvisor !== false && !(hasGemini && hasMultiTopicQuestion)
+      ? adviseSize(lastCustomerMessage, productContext)
+      : { matched: false };
   if (sizeAdvice.matched && sizeAdvice.reply) {
     return buildSafeReplyResponse(
       {
@@ -780,8 +848,9 @@ export async function runConversationPipeline({
   // (e.g., defect + size exchange + refund question, or wrong-size claim "mua size m mà gửi s"),
   // let Gemini synthesize a complete, context-aware answer instead of returning a rigid single-topic template.
   const intentCount = [
-    /(bị lỗi|hàng lỗi|bị rách|lỗi đường may|gửi nhầm|nhầm mẫu|sai mẫu)/i.test(lastCustomerMessage || ''),
+    /(bị lỗi|hàng lỗi|bị rách|rách rồi|lỗi đường may|gửi nhầm|nhầm mẫu|sai mẫu|sai màu|nhầm màu)/i.test(lastCustomerMessage || ''),
     /(đổi size|đổi sz|đổi sai|mặc rộng|mặc chật|chật quá|rộng quá)/i.test(lastCustomerMessage || ''),
+    /(đổi màu|màu khác|sang màu)/i.test(lastCustomerMessage || ''),
     /(hoàn hàng|hoàn tiền|trả hàng|hoàn à|có hoàn|được hoàn)/i.test(lastCustomerMessage || ''),
     /(?:mua|đặt|chọn)\s*(?:size|sz)?\s*[a-z0-9]*\s*mà\s*(?:gửi|giao|nhận)|(?:sai|nhầm)\s*(?:size|sz)/i.test(lastCustomerMessage || ''),
   ].filter(Boolean).length;
@@ -898,8 +967,9 @@ export async function runConversationPipeline({
     );
   }
 
-  // 2.1 Deterministic size-exchange fallback (runs only when Rules Engine didn't match, e.g. multi-bubble turns & misspellings like "sai m mà to như xl")
+  // 2.1 Deterministic size-exchange fallback (runs only when built-in exchange flow is enabled and Rules Engine didn't match)
   if (
+    settings.useBuiltinExchangeFlow !== false &&
     channel === 'tiktok' &&
     !(hasGemini && isCompoundAfterSalesQuery) &&
     !historyState.alreadyAskedForTagPhoto &&
@@ -948,9 +1018,11 @@ export async function runConversationPipeline({
     /^(không|k\b|ko\b|ý mình|ý em|nhầm|không phải|k phải)/i.test((lastCustomerMessage || '').trim()) ||
     /(chứ không phải|chứ k phải|chứ ko phải)/i.test(lastCustomerMessage || '');
 
+  const rewrittenQuery = buildRewrittenQuery(messages, lastCustomerMessage, productContext);
+
   if (settings.useLocalKb !== false && !isClarification) {
     const minKbScore = hasGemini ? Math.max(settings.kbMinScore ?? 0.45, 0.88) : (settings.kbMinScore ?? 0.45);
-    const kbResult = searchKnowledgeBase(lastCustomerMessage, kbChunks, {
+    const kbResult = searchKnowledgeBase(rewrittenQuery || lastCustomerMessage, kbChunks, {
       productContext,
       minScore: minKbScore,
       channel,
@@ -999,25 +1071,28 @@ export async function runConversationPipeline({
   }
 
   try {
+    const baseSettings = { ...settings, channel };
     const effectiveSettings =
-      channel === 'meta' && (settings.metaConsultationFlow || settings.metaProductCatalog)
+      channel === 'meta' && (baseSettings.metaConsultationFlow || baseSettings.metaProductCatalog)
         ? {
-          ...settings,
+          ...baseSettings,
           shopFaq: [
-            settings.metaConsultationFlow ? `=== QUY TRÌNH TƯ VẤN META ===\n${settings.metaConsultationFlow}` : '',
-            settings.metaProductCatalog ? `=== DANH MỤC SẢN PHẨM META ===\n${settings.metaProductCatalog}` : '',
-            settings.shopFaq || '',
+            baseSettings.metaConsultationFlow ? `=== QUY TRÌNH TƯ VẤN META ===\n${baseSettings.metaConsultationFlow}` : '',
+            baseSettings.metaProductCatalog ? `=== DANH MỤC SẢN PHẨM META ===\n${baseSettings.metaProductCatalog}` : '',
+            baseSettings.shopFaq || '',
           ]
             .filter(Boolean)
             .join('\n\n'),
         }
-        : settings;
+        : baseSettings;
+
+    const filteredProductContext = filterRelevantProductCatalog(productContext, `${rewrittenQuery} ${orderContext}`, 3);
 
     const aiResult = await generateAiReply({
       apiKey: settings.geminiApiKey,
       model: settings.geminiModel,
       settings: effectiveSettings,
-      conversation: { customerName, messages, productContext, orderContext, imageUrls },
+      conversation: { customerName, messages, productContext: filteredProductContext, orderContext, imageUrls },
       learnedExamples,
       kbChunks,
     });

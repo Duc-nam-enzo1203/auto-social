@@ -331,7 +331,7 @@ input:checked + .slider:before {
   gap: 12px;
 }
 
-.form-stack label {
+.form-stack label:not(.checkbox-row) {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -436,11 +436,18 @@ textarea {
 
 .checkbox-row {
   display: flex;
-  align-items: center;
+  flex-direction: row;
+  align-items: flex-start;
   gap: 8px;
   font-size: 12px;
+  line-height: 1.4;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.checkbox-row input[type="checkbox"] {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .checkbox-row.row-between {

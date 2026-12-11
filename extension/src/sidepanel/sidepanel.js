@@ -90,6 +90,8 @@ async function loadSettingsUI() {
 
   // AI & Shop
   $('useGeminiFallback').checked = Boolean(s.useGeminiFallback);
+  if ($('useBuiltinSizeAdvisor')) $('useBuiltinSizeAdvisor').checked = s.useBuiltinSizeAdvisor !== false;
+  if ($('useBuiltinExchangeFlow')) $('useBuiltinExchangeFlow').checked = s.useBuiltinExchangeFlow !== false;
   $('geminiApiKey').value = s.geminiApiKey || '';
 
   const modelSelect = $('geminiModel');
@@ -443,6 +445,8 @@ $('saveAiSettingsBtn').addEventListener('click', async () => {
 
   await saveSettings({
     useGeminiFallback: $('useGeminiFallback').checked,
+    useBuiltinSizeAdvisor: $('useBuiltinSizeAdvisor') ? $('useBuiltinSizeAdvisor').checked : true,
+    useBuiltinExchangeFlow: $('useBuiltinExchangeFlow') ? $('useBuiltinExchangeFlow').checked : true,
     geminiApiKey: $('geminiApiKey').value.trim(),
     geminiModel: $('geminiModel').value,
     shopName: $('shopName').value.trim(),

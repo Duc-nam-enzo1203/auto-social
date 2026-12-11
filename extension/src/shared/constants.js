@@ -85,6 +85,8 @@ export const DEFAULT_SETTINGS = {
   useLocalKb: true,
   kbMinScore: 0.45,
   useGeminiFallback: true,
+  useBuiltinSizeAdvisor: true,
+  useBuiltinExchangeFlow: true,
   shopName: 'Dream Tears',
   shopPrompt: DEFAULT_SHOP_PROMPT,
   shopFaq: DEFAULT_SHOP_FAQ,
