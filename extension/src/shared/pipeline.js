@@ -52,7 +52,8 @@ export function evaluateExchangeFollowup(
   lastCustomerMessage = '',
   hasMediaOnly = false,
   hasTrailingMedia = false,
-  productContext = ''
+  productContext = '',
+  currentOrderSize = ''
 ) {
   if (!Array.isArray(messages) || messages.length < 2) return null;
 
@@ -143,10 +144,34 @@ export function evaluateExchangeFollowup(
     lastAskPhotoIdx >= 0 &&
     messages.slice(lastAskPhotoIdx + 1).some((m) => m?.sender === 'customer' && Boolean(m.hasMedia));
 
+  const resolvedTarget = sizeMatch ? sizeMatch[1].toUpperCase() : priorTargetSize;
+  const normOrderSize = String(currentOrderSize || '').trim().toUpperCase();
+  const isDescribingCurrentSize =
+    /(?:trên áo|của em|em thấy|đang là|đang mặc|hiện tại|vẫn là|mặc)\s*(?:đang|dag|là)?\s*(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)\s*(?:rồi|r|ạ)?/i.test(
+      normMsg
+    );
+  const isSameAsCurrentOrderSize = Boolean(normOrderSize && resolvedTarget && resolvedTarget === normOrderSize);
+
+  // If order is already S (smallest size) and customer asks for a smaller size ("Còn size nhỏ hơn nữa ạ")
+  // or states they already have size S ("Của em thấy trên áo dag là size S rồi ạ"), explain S is the smallest size.
+  if (normOrderSize === 'S' && (isDescribingCurrentSize || /(nhỏ hơn|bé hơn|size nhỏ|sz nhỏ)/i.test(normMsg))) {
+    return {
+      source: 'Policy: Size S đã là size nhỏ nhất',
+      replyText:
+        'Dạ hiện tại size S đã là size nhỏ nhất bên shop rồi ạ, bên mình chưa có size nhỏ hơn (như XS) để đổi xuống nữa ạ. Rất mong bạn thông cảm giúp shop nhé!',
+    };
+  }
+
+  // Never confirm an exchange when customer is only stating what size they currently have (e.g. "trên áo đang là size S rồi ạ")
+  // or when the matched size is identical to the order's existing size
+  if (isDescribingCurrentSize || isSameAsCurrentOrderSize) {
+    return null;
+  }
+
   if ((askedWhichSize || (lastAskPhotoIdx >= 0 && (historyState.alreadyReceivedTagPhoto || isShortPhotoMessage))) && hasAnyTargetSize) {
     return {
       source: 'Policy: Xác nhận đổi size',
-      resolvedSize: sizeMatch ? sizeMatch[1].toUpperCase() : priorTargetSize,
+      resolvedSize: resolvedTarget,
       replyText:
         'Dạ, shop đã hỗ trợ đổi size thành công cho mình rồi ạ, hiện tại bộ phận xử lý đổi trả của shop đang hơi quá tải do lượng đơn tăng cao nên thời gian kiểm tra và xử lý có thể chậm hơn bình thường một chút ạ. Mong bạn thông cảm và chờ shop thêm nhé. Mình vui lòng đợi đơn hàng mới ship giao và đổi trả nhận sản phẩm size mới lại và không cần thao tác hoàn hàng, lưu ý chính sách đổi trả bên shop không nhận hỗ trợ phí vận chuyển nha ạ.',
     };
@@ -578,7 +603,8 @@ export async function runConversationPipeline({
         lastCustomerMessage,
         hasMediaOnly,
         hasTrailingMedia,
-        productContext
+        productContext,
+        orderDetails?.size || ''
       )
       : null;
   if (exchangeFollowup) {
@@ -1013,15 +1039,15 @@ export async function runConversationPipeline({
     );
   }
 
-  // 2.5 Local Knowledge-Base (skip on clarifications; require >= 0.88 when Gemini AI is active)
+  // 2.5 Local Knowledge-Base (offline-only fallback when Gemini AI is off; when Gemini is active, kbChunks are fed directly to Gemini)
   const isClarification =
     /^(không|k\b|ko\b|ý mình|ý em|nhầm|không phải|k phải)/i.test((lastCustomerMessage || '').trim()) ||
     /(chứ không phải|chứ k phải|chứ ko phải)/i.test(lastCustomerMessage || '');
 
   const rewrittenQuery = buildRewrittenQuery(messages, lastCustomerMessage, productContext);
 
-  if (settings.useLocalKb !== false && !isClarification) {
-    const minKbScore = hasGemini ? Math.max(settings.kbMinScore ?? 0.45, 0.88) : (settings.kbMinScore ?? 0.45);
+  if (!hasGemini && settings.useLocalKb !== false && !isClarification) {
+    const minKbScore = settings.kbMinScore ?? 0.45;
     const kbResult = searchKnowledgeBase(rewrittenQuery || lastCustomerMessage, kbChunks, {
       productContext,
       minScore: minKbScore,

@@ -469,6 +469,23 @@ const EVAL_CASES = [
     check: (res) => res.action === 'skip' && res.reason === 'no_rule_and_no_ai',
   },
   {
+    name: 'buidoivinhlong31823: Đơn đã là size S -> khách nói "Của em thấy trên áo dag là size S rồi ạ" -> báo S nhỏ nhất (KHÔNG chốt đổi size thành công)',
+    input: {
+      lastCustomerMessage: 'Của em thấy trên áo dag là size S rồi ạ',
+      orderContext: 'Đơn #587690559623300539 | Phân loại: Màu Đen, S (50kg - 60kg) | Trạng thái: Đã giao hàng',
+      messages: [
+        { sender: 'shop', text: 'Bạn gửi giúp shop xin ảnh sản phẩm còn nguyên tem mác để shop hỗ trợ mình nhé!' },
+        { sender: 'customer', text: 'Còn size nhỏ hơn nữa ạ' },
+        { sender: 'shop', text: 'Dạ bạn nhắn giúp shop chính xác tên size bạn muốn đổi (S, M, L hay XL) để shop chốt hỗ trợ đổi size cho mình luôn nhé ạ!' },
+        { sender: 'customer', text: 'Của em thấy trên áo dag là size S rồi ạ' },
+      ],
+    },
+    check: (res) =>
+      res.action === 'reply' &&
+      /size S.*nhỏ nhất/i.test(res.replyText) &&
+      !/đổi size thành công/i.test(res.replyText),
+  },
+  {
     name: 'Câu hỏi ngoài kịch bản: "Chất vải này giặt máy có bị ra màu không ạ?" -> đẩy sang AI',
     input: { lastCustomerMessage: 'Chất vải này giặt máy có bị ra màu không ạ?' },
     check: (res) => res.action === 'skip' && res.reason === 'no_rule_and_no_ai',

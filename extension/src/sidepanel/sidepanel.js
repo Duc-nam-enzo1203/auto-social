@@ -459,6 +459,18 @@ $('saveAiSettingsBtn').addEventListener('click', async () => {
   setTimeout(() => ($('aiSaveStatus').textContent = ''), 3000);
 });
 
+['useGeminiFallback', 'useBuiltinSizeAdvisor', 'useBuiltinExchangeFlow', 'handoffOnMediaOnly'].forEach((id) => {
+  $(id)?.addEventListener('change', async (e) => {
+    await saveSettings({ [id]: Boolean(e.target.checked) });
+    if ($('aiSaveStatus')) {
+      $('aiSaveStatus').textContent = '✅ Đã tự động lưu!';
+      setTimeout(() => {
+        if ($('aiSaveStatus')) $('aiSaveStatus').textContent = '';
+      }, 2000);
+    }
+  });
+});
+
 // Advanced Backend, Sheet, Meta, timing & selectors
 $('saveBackendBtn').addEventListener('click', async () => {
   const backendUrl = $('backendUrl').value.trim();
