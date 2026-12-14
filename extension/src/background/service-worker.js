@@ -34,7 +34,11 @@ import {
 import { enforceChannelPolicy } from '../shared/policy-guard.js';
 import { syncOrderToBackend, searchBackendProducts, syncReplyLogToBackend } from '../shared/backend-client.js';
 import { queryJtOrder } from './jt-bridge.js';
-import { fetchTikTokOrderDetail, openCustomerChatFromOrderDetail } from './tiktok-order-bridge.js';
+import {
+  fetchTikTokDeliveredDate,
+  fetchTikTokOrderDetail,
+  openCustomerChatFromOrderDetail,
+} from './tiktok-order-bridge.js';
 
 chrome.runtime.onInstalled.addListener(async () => {
   if (chrome.sidePanel?.setPanelBehavior) {
@@ -235,6 +239,7 @@ async function handleProcessConversation(payload) {
     generateAiReply: generateGeminiReply,
     verifyTagPhoto: verifyTagPhotoWithGemini,
     lookupJtOrder: (q) => queryJtOrder({ ...q, cacheMinutes: settings.jtCacheMinutes ?? 5 }),
+    lookupOrderDeliveredDate: (orderId) => fetchTikTokDeliveredDate(orderId),
     syncOrderToSheet: syncOrderToBoth,
   });
 

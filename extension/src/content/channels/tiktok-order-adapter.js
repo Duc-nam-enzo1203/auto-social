@@ -184,9 +184,13 @@
     }
 
     const urlParams = new URLSearchParams(window.location.search);
-    const orderId = urlParams.get('order_no') || '';
+    const orderId =
+      urlParams.get('order_no') ||
+      document.querySelector('[data-log_main_order_id]')?.getAttribute('data-log_main_order_id') ||
+      '';
     const itemSpec = extractProductSummary();
     const { customerName, phone, address } = extractBuyerInfo();
+    const deliveredDate = await extractDeliveredDateFromLogisticsDrawer().catch(() => '');
 
     return {
       orderId,
@@ -194,7 +198,64 @@
       phone,
       address,
       itemSpec,
+      deliveredDate,
     };
+  }
+
+  function findLogisticsDrawer() {
+    const titleEl = document.querySelector('#p-drawer-title');
+    if (titleEl && /Thông tin kho vận/i.test(titleEl.textContent || '')) {
+      return titleEl.closest('.p-drawer, [role="dialog"]') || titleEl.parentElement?.parentElement?.parentElement || null;
+    }
+    return null;
+  }
+
+  async function extractDeliveredDateFromLogisticsDrawer() {
+    let drawer = findLogisticsDrawer();
+    if (!drawer) {
+      const btn =
+        Array.from(document.querySelectorAll('button')).find((b) =>
+          /Thông tin kho vận/i.test(b.textContent || '')
+        ) || document.querySelector('svg.arco-icon-shipping')?.closest('button');
+      if (!btn) return '';
+      if (typeof btn.click === 'function') {
+        btn.click();
+      } else {
+        btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+      }
+      for (let i = 0; i < 16; i++) {
+        await sleep(250);
+        drawer = findLogisticsDrawer();
+        if (drawer && drawer.querySelector('[role="list"] [role="listitem"]')) break;
+      }
+    }
+    if (!drawer) return '';
+
+    let deliveredDate = '';
+    const items = Array.from(drawer.querySelectorAll('[role="list"] [role="listitem"]'));
+    for (const item of items) {
+      const text = (item.innerText || item.textContent || '').replace(/\s+/g, ' ').trim();
+      if (/(đã được giao|giao hàng thành công|ký nhận|đã giao thành công)/i.test(text)) {
+        const m = text.match(/(\d{1,2}\/\d{1,2}\/\d{4})/);
+        if (m) {
+          deliveredDate = m[1];
+          break;
+        }
+      }
+    }
+
+    const closeBtn =
+      drawer.querySelector('.p-drawer-close-icon') ||
+      drawer.querySelector('svg.arco-icon-close')?.closest('span, button');
+    if (closeBtn && typeof closeBtn.click === 'function') {
+      try {
+        closeBtn.click();
+      } catch {
+        // ignore close failure
+      }
+    }
+
+    return deliveredDate;
   }
 
   async function openCustomerChat() {
@@ -251,6 +312,12 @@
     if (message?.type === 'TIKTOK_EXTRACT_ORDER_DETAIL') {
       extractOrderDetail()
         .then((result) => sendResponse({ ok: true, result }))
+        .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
+      return true;
+    }
+    if (message?.type === 'TIKTOK_EXTRACT_DELIVERED_DATE') {
+      extractDeliveredDateFromLogisticsDrawer()
+        .then((deliveredDate) => sendResponse({ ok: true, result: { deliveredDate } }))
         .catch((err) => sendResponse({ ok: false, error: String(err?.message || err) }));
       return true;
     }

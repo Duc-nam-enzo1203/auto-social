@@ -26,11 +26,9 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Fetches unmasked buyer phone, address, name, and SKU/product info from TikTok Order Detail.
- * @param {string} orderId
- */
-export async function fetchTikTokOrderDetail(orderId) {
+const deliveredDateCache = new Map();
+
+async function runOrderDetailTabAction(orderId, messageType) {
   const cleanId = String(orderId || '').replace(/^#/, '').trim();
   if (!cleanId) return null;
 
@@ -43,7 +41,7 @@ export async function fetchTikTokOrderDetail(orderId) {
     await waitForTabComplete(tabId);
     await sleep(800);
 
-    const res = await chrome.tabs.sendMessage(tabId, { type: 'TIKTOK_EXTRACT_ORDER_DETAIL' });
+    const res = await chrome.tabs.sendMessage(tabId, { type: messageType });
     if (res?.ok && res.result) {
       return res.result;
     }
@@ -55,6 +53,42 @@ export async function fetchTikTokOrderDetail(orderId) {
       chrome.tabs.remove(tabId).catch(() => {});
     }
   }
+}
+
+/**
+ * Fetches unmasked buyer phone, address, name, SKU/product info, and deliveredDate from TikTok Order Detail.
+ * @param {string} orderId
+ */
+export async function fetchTikTokOrderDetail(orderId) {
+  const res = await runOrderDetailTabAction(orderId, 'TIKTOK_EXTRACT_ORDER_DETAIL');
+  if (res?.deliveredDate && orderId) {
+    const cleanId = String(orderId).replace(/^#/, '').trim();
+    deliveredDateCache.set(cleanId, { deliveredDate: res.deliveredDate, ts: Date.now() });
+  }
+  return res;
+}
+
+/**
+ * Fetches only the actual delivery date ("DD/MM/YYYY") from the "Thông tin kho vận" drawer on Order Detail.
+ * Cached for 10 minutes per orderId to avoid re-opening background tabs on repeated scans.
+ * @param {string} orderId
+ * @returns {Promise<string>}
+ */
+export async function fetchTikTokDeliveredDate(orderId) {
+  const cleanId = String(orderId || '').replace(/^#/, '').trim();
+  if (!cleanId) return '';
+
+  const cached = deliveredDateCache.get(cleanId);
+  if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
+    return cached.deliveredDate;
+  }
+
+  const res = await runOrderDetailTabAction(cleanId, 'TIKTOK_EXTRACT_DELIVERED_DATE');
+  const deliveredDate = String(res?.deliveredDate || '').trim();
+  if (deliveredDate) {
+    deliveredDateCache.set(cleanId, { deliveredDate, ts: Date.now() });
+  }
+  return deliveredDate;
 }
 
 /**

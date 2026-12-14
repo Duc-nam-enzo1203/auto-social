@@ -419,6 +419,26 @@ function filterRelevantProductCatalog(productContext = '', queryText = '', topK 
     .join('\n');
 }
 
+function resolveExchangeWindowDays(settings = {}, kbChunks = []) {
+  const sources = [
+    settings?.tiktokPrompt,
+    settings?.shopPrompt,
+    settings?.shopFaq,
+    ...(Array.isArray(kbChunks) ? kbChunks.map((c) => `${c?.title || ''} ${c?.answer || ''}`) : []),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const m = sources.match(
+    /(?:đổi\s*(?:\/?\s*trả|size|hàng)?|bảo\s*hành|hạn\s*đổi)[^\n.]{0,45}?(?:trong\s*(?:vòng\s*)?|tối\s*đa\s*|hạn\s*)(\d{1,2})\s*ngày/i
+  );
+  if (m) {
+    const parsed = Number(m[1]);
+    if (parsed >= 1 && parsed <= 90) return parsed;
+  }
+  return 15;
+}
+
 export async function runConversationPipeline({
   payload,
   settings,
@@ -430,6 +450,7 @@ export async function runConversationPipeline({
   generateAiReply = null,
   verifyTagPhoto = null,
   lookupJtOrder = null,
+  lookupOrderDeliveredDate = null,
   syncOrderToSheet = null,
 }) {
   const {
@@ -471,7 +492,7 @@ export async function runConversationPipeline({
   const historyState = getConversationHistoryState(messages);
   const hasGemini = Boolean(settings.useGeminiFallback && settings.geminiApiKey);
 
-  function checkExchangeOrderEligibility(detectedItem = '') {
+  async function checkExchangeOrderEligibility(detectedItem = '') {
     const res = resolveTargetOrder({
       orders,
       orderContext,
@@ -526,14 +547,32 @@ export async function runConversationPipeline({
           },
         };
       }
+      const exchangeWindowDays = resolveExchangeWindowDays(settings, kbChunks);
       const days = daysSinceOrder(ord.orderDate);
-      if (days !== null && days > 15 && /đã giao|đã hoàn thành/i.test(ord.status || '')) {
-        return {
-          stopResponse: {
-            action: 'handoff',
-            reason: `Đơn #${ord.orderId || '?'} đặt ngày ${ord.orderDate} (cách đây ${days} ngày — ngày đặt hàng). Cần nhân viên kiểm tra ngày giao thực tế trong Chi tiết kho vận xem còn hạn đổi 15 ngày không.`,
-          },
-        };
+      if (/đã giao|đã hoàn thành/i.test(ord.status || '')) {
+        let deliveredDate = ord.deliveredDate || '';
+        const lookupThreshold = Math.max(3, exchangeWindowDays - 7);
+        if (!deliveredDate && (days === null || days > lookupThreshold) && typeof lookupOrderDeliveredDate === 'function' && ord.orderId) {
+          deliveredDate = await lookupOrderDeliveredDate(ord.orderId).catch(() => '');
+          if (deliveredDate) ord.deliveredDate = deliveredDate;
+        }
+        const deliveredDays = deliveredDate ? daysSinceOrder(deliveredDate) : null;
+        if (deliveredDays !== null && deliveredDays > exchangeWindowDays) {
+          return {
+            stopResponse: {
+              action: 'handoff',
+              reason: `Đơn #${ord.orderId || '?'} đã giao thành công ngày ${deliveredDate} (cách đây ${deliveredDays} ngày — quá hạn đổi trả ${exchangeWindowDays} ngày). Cần nhân viên kiểm tra/từ chối.`,
+            },
+          };
+        }
+        if (deliveredDays === null && days !== null && days > exchangeWindowDays) {
+          return {
+            stopResponse: {
+              action: 'handoff',
+              reason: `Đơn #${ord.orderId || '?'} đặt ngày ${ord.orderDate} (cách đây ${days} ngày — ngày đặt hàng). Cần nhân viên kiểm tra ngày giao thực tế trong Chi tiết kho vận xem còn hạn đổi ${exchangeWindowDays} ngày không.`,
+            },
+          };
+        }
       }
       return { order: ord };
     }
@@ -665,7 +704,7 @@ export async function runConversationPipeline({
       }
     }
 
-    const eligibility = checkExchangeOrderEligibility(detectedItemFromPhoto);
+    const eligibility = await checkExchangeOrderEligibility(detectedItemFromPhoto);
     if (eligibility.stopResponse) {
       return eligibility.stopResponse;
     }
@@ -956,7 +995,7 @@ export async function runConversationPipeline({
   }
   if (ruleResult.matched) {
     if (ruleResult.rule.id === 'rule-exchange-size' && channel === 'tiktok') {
-      const eligibility = checkExchangeOrderEligibility();
+      const eligibility = await checkExchangeOrderEligibility();
       if (eligibility.stopResponse) {
         return eligibility.stopResponse;
       }
@@ -1011,7 +1050,7 @@ export async function runConversationPipeline({
       (/(muốn đổi|cần đổi|đổi giúp|đổi lại)/i.test(matchInputText) &&
         /(size|sz|sai|xl|xxl|to|nhỏ|rộng|chật|ngắn|dài)/i.test(matchInputText)))
   ) {
-    const eligibility = checkExchangeOrderEligibility();
+    const eligibility = await checkExchangeOrderEligibility();
     if (eligibility.stopResponse) {
       return eligibility.stopResponse;
     }
@@ -1094,6 +1133,18 @@ export async function runConversationPipeline({
         ? 'Không khớp Rule và đã tắt Gemini fallback'
         : 'Không khớp Rule và chưa nhập Gemini API Key',
     };
+  }
+
+  if (
+    channel === 'tiktok' &&
+    /(đổi\s*(?:sang|qua|thành|lại|về)?\s*(?:size|sz|hàng|mẫu|màu)|bị\s*rách|hàng\s*lỗi|gửi\s*nhầm|sai\s*màu|nhầm\s*mẫu|sai\s*mẫu)/i.test(
+      matchInputText || ''
+    )
+  ) {
+    const eligibility = await checkExchangeOrderEligibility();
+    if (eligibility.stopResponse) {
+      return eligibility.stopResponse;
+    }
   }
 
   try {

@@ -1100,3 +1100,63 @@ test('extractExchangeWithGemini extracts target size, color, orderId, and shop_f
   assert.equal(result?.exchangeType, 'shop_fault');
   assert.match(result?.note || '', /size M/);
 });
+
+test('lookupOrderDeliveredDate stops exchange (>15 days since 25/11 delivery) even in Gemini AI-first mode', async () => {
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'delivered-over-15d',
+      customerName: 'Khách Quá Hạn',
+      lastCustomerMessage: 'Mình muốn đổi sang size L ạ',
+      orderContext: 'Đơn #587256346754582524 | Ngày đặt: 24/11/2026 | Trạng thái: Đã giao hàng | Phân loại: Màu Đen, M',
+      messages: [{ sender: 'customer', text: 'Mình muốn đổi sang size L ạ' }],
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'copilot',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+      useBuiltinExchangeFlow: false,
+    },
+    lookupOrderDeliveredDate: async (orderId) => (orderId === '587256346754582524' ? '25/11/2026' : ''),
+    generateAiReply: async () => {
+      throw new Error('Should not call Gemini when order delivery is >15 days');
+    },
+  });
+
+  assert.equal(res.action, 'handoff');
+  assert.match(res.reason, /25\/11\/2026/);
+  assert.match(res.reason, /quá hạn đổi trả 15 ngày/);
+});
+
+test('resolveExchangeWindowDays reads custom exchange window (e.g. 20 days) from .md prompt', async () => {
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'delivered-within-20d',
+      customerName: 'Khách 20 Ngày',
+      lastCustomerMessage: 'Mình muốn đổi sang size L ạ',
+      orderContext: 'Đơn #587256346754582524 | Ngày đặt: 24/11/2026 | Trạng thái: Đã giao hàng | Phân loại: Màu Đen, M',
+      messages: [{ sender: 'customer', text: 'Mình muốn đổi sang size L ạ' }],
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'copilot',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+      useBuiltinExchangeFlow: false,
+      tiktokPrompt: 'Đổi size theo nhu cầu: điều kiện trong 20 ngày từ ngày nhận.',
+    },
+    lookupOrderDeliveredDate: async () => '25/11/2026',
+    generateAiReply: async () => ({
+      shouldHandoff: false,
+      shouldStar: false,
+      handoffReason: '',
+      confidence: 'high',
+      reply: 'Dạ đơn mình giao ngày 25/11 vẫn trong hạn 20 ngày, bạn gửi giúp shop ảnh tem mác nhé!',
+    }),
+  });
+
+  assert.equal(res.action, 'reply');
+  assert.equal(res.source, 'gemini');
+});
