@@ -16,7 +16,12 @@ import {
 import { computeMessageHash } from '../shared/rules-engine.js';
 import { extractExchangeFromConversation, runConversationPipeline } from '../shared/pipeline.js';
 import { extractStylePairs, mergeLearnedExamples } from '../shared/style-learner.js';
-import { generateGeminiReply, testGeminiConnection, verifyTagPhotoWithGemini } from '../shared/gemini-client.js';
+import {
+  extractExchangeWithGemini,
+  generateGeminiReply,
+  testGeminiConnection,
+  verifyTagPhotoWithGemini,
+} from '../shared/gemini-client.js';
 import { appendOrderToSheet } from '../shared/sheet-client.js';
 import {
   listPendingReviews,
@@ -502,6 +507,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             break;
           }
           let orderRow = extractExchangeFromConversation(conv);
+          if (settings.useGeminiFallback !== false && settings.geminiApiKey) {
+            const aiExtract = await extractExchangeWithGemini({
+              apiKey: settings.geminiApiKey,
+              model: settings.geminiModel,
+              conversation: {
+                customerName: conv.customerName,
+                messages: conv.messages,
+                orderContext: conv.orderContext,
+              },
+            }).catch(() => null);
+            if (aiExtract) {
+              orderRow = {
+                ...orderRow,
+                platformOrderId: aiExtract.platformOrderId || orderRow.platformOrderId,
+                targetSize: aiExtract.targetSize || orderRow.targetSize,
+                targetColor: aiExtract.targetColor || '',
+                exchangeType: aiExtract.exchangeType || orderRow.exchangeType,
+                note: aiExtract.note || orderRow.note,
+              };
+            }
+          }
           if (orderRow.platformOrderId && (!orderRow.phone || !orderRow.address)) {
             const detail = await fetchTikTokOrderDetail(orderRow.platformOrderId).catch(() => null);
             if (detail) {
@@ -518,6 +544,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                   }
                 } else {
                   finalItemSpec = detail.itemSpec;
+                }
+                if (orderRow.targetColor) {
+                  finalItemSpec = `${finalItemSpec} | Đổi màu: ${orderRow.targetColor}`;
                 }
               }
               const cleanDetailName =

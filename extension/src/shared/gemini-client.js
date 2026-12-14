@@ -594,3 +594,110 @@ export async function testGeminiConnection(
 
   return { ok: true, model: usedModel, availableModels: finalModels };
 }
+
+const EXCHANGE_EXTRACT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    platformOrderId: {
+      type: 'STRING',
+      description: 'Mã đơn hàng TikTok cần đổi (chỉ gồm chữ số, để rỗng nếu không xác định được).',
+    },
+    targetSize: {
+      type: 'STRING',
+      description: 'Size MỚI khách muốn đổi sang (S, M, L, XL, 2XL hoặc chuỗi rỗng nếu không đổi size). KHÔNG lấy size cũ khách đang phàn nàn.',
+    },
+    targetColor: {
+      type: 'STRING',
+      description: 'Màu MỚI khách muốn đổi sang (ví dụ: Đen, Kem, Trắng) hoặc chuỗi rỗng nếu giữ nguyên màu.',
+    },
+    exchangeType: {
+      type: 'STRING',
+      enum: ['normal', 'shop_fault'],
+      description: 'shop_fault nếu hàng bị lỗi/rách/bung chỉ/bẩn/gửi nhầm mẫu/sai màu/giao thiếu; normal nếu đổi size/mẫu theo nhu cầu.',
+    },
+    note: {
+      type: 'STRING',
+      description: 'Tóm tắt ngắn gọn yêu cầu đổi hàng bằng tiếng Việt (tối đa 80 ký tự).',
+    },
+  },
+  required: ['platformOrderId', 'targetSize', 'targetColor', 'exchangeType', 'note'],
+};
+
+/**
+ * Uses Gemini AI to extract structured exchange details from a conversation + visible order context.
+ */
+export async function extractExchangeWithGemini({
+  apiKey,
+  model = 'gemini-3.8-flash',
+  conversation = {},
+  fetchImpl = fetch,
+  sleepImpl = defaultSleep,
+}) {
+  if (!apiKey || !apiKey.trim()) return null;
+
+  const messages = Array.isArray(conversation.messages) ? conversation.messages : [];
+  const realMessages = messages.filter((m) => m?.sender !== 'tiktok_bot').slice(-25);
+  const chatLines = realMessages.map((m) => {
+    const role = m.sender === 'shop' ? 'Shop' : 'Khách';
+    const txt = m.text ? maskSensitivePii(m.text) : '';
+    return `${role}: ${m.hasMedia ? `[Ảnh/Media] ${txt}`.trim() : txt}`;
+  });
+
+  const promptText = [
+    'Bạn là trợ lý trích xuất thông tin lên đơn đổi hàng từ hội thoại CSKH.',
+    'Hãy đọc kỹ lịch sử chat và thẻ đơn hàng để trả về đúng JSON:',
+    '- CHÚ Ý PHÂN BIỆT SIZE CŨ VÀ SIZE MỚI: Nếu khách nói "đổi cho mình size M, trên áo đang là size S rồi" thì targetSize là "M" (KHÔNG phải "S").',
+    '- Nếu khách báo hàng lỗi, rách, sai màu, gửi nhầm mẫu -> exchangeType = "shop_fault"; nếu khách mặc chật/rộng muốn đổi theo nhu cầu -> exchangeType = "normal".',
+    '- Nếu khách đổi sang màu khác hoặc giữ đúng màu đã đặt trên đơn vì bị giao nhầm -> ghi màu đúng khách cần nhận vào targetColor.',
+    '',
+    conversation.orderContext ? `=== THÔNG TIN ĐƠN HÀNG HIỂN THỊ ===\n${maskSensitivePii(conversation.orderContext)}` : '',
+    '',
+    '=== LỊCH SỬ HỘI THOẠI ===',
+    ...chatLines,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const requestOpts = {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey.trim(),
+    },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts: [{ text: promptText }] }],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 512,
+        responseMimeType: 'application/json',
+        responseSchema: EXCHANGE_EXTRACT_SCHEMA,
+      },
+    }),
+  };
+
+  try {
+    const { response } = await postWithModelFallback(model, requestOpts, {
+      apiKey: apiKey.trim(),
+      fetchImpl,
+      sleepImpl,
+      timeoutMs: 12000,
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const parsed = JSON.parse(cleaned);
+    const rawSize = String(parsed.targetSize || '').trim().toUpperCase();
+    const targetSize = /^(S|M|L|XL|2XL|XXL)$/.test(rawSize) ? rawSize : '';
+    const orderIdDigits = String(parsed.platformOrderId || '').replace(/\D/g, '');
+    return {
+      platformOrderId: orderIdDigits.length >= 10 ? orderIdDigits : '',
+      targetSize,
+      targetColor: String(parsed.targetColor || '').trim(),
+      exchangeType: parsed.exchangeType === 'shop_fault' ? 'shop_fault' : 'normal',
+      note: String(parsed.note || '').trim(),
+    };
+  } catch {
+    return null;
+  }
+}

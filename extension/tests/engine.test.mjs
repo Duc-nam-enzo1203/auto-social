@@ -10,6 +10,7 @@ import {
 import {
   buildSystemInstruction,
   buildConversationPrompt,
+  extractExchangeWithGemini,
   generateGeminiReply,
   maskSensitivePii,
 } from '../src/shared/gemini-client.js';
@@ -1057,4 +1058,45 @@ test('Combo 2 sets with different sizes ("mua combo 2 bộ khác size nhau đư�
   assert.equal(res.action, 'reply');
   assert.equal(res.source, 'gemini');
   assert.match(capturedSystem, /note lại trong ghi chú đơn hàng/);
+});
+
+test('extractExchangeWithGemini extracts target size, color, orderId, and shop_fault from chat', async () => {
+  const result = await extractExchangeWithGemini({
+    apiKey: 'test-key',
+    conversation: {
+      customerName: 'Khách A',
+      orderContext: 'Đơn #587622592176424243 | Màu Kem, S',
+      messages: [
+        { sender: 'customer', text: 'Đổi cho mình sang size M với màu Đen nhé, trên áo đang ghi size S rồi, áo bị rách tay' },
+      ],
+    },
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    platformOrderId: '587622592176424243',
+                    targetSize: 'M',
+                    targetColor: 'Đen',
+                    exchangeType: 'shop_fault',
+                    note: 'Áo rách tay, đổi sang size M màu Đen',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    }),
+  });
+
+  assert.equal(result?.platformOrderId, '587622592176424243');
+  assert.equal(result?.targetSize, 'M');
+  assert.equal(result?.targetColor, 'Đen');
+  assert.equal(result?.exchangeType, 'shop_fault');
+  assert.match(result?.note || '', /size M/);
 });
