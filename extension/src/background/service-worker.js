@@ -14,7 +14,11 @@ import {
   getSyncedProducts,
 } from '../shared/storage.js';
 import { computeMessageHash } from '../shared/rules-engine.js';
-import { extractExchangeFromConversation, runConversationPipeline } from '../shared/pipeline.js';
+import {
+  extractExchangeFromConversation,
+  pickMatchingOrderItemSpecs,
+  runConversationPipeline,
+} from '../shared/pipeline.js';
 import { extractStylePairs, mergeLearnedExamples } from '../shared/style-learner.js';
 import {
   extractExchangeWithGemini,
@@ -528,6 +532,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 platformOrderId: aiExtract.platformOrderId || orderRow.platformOrderId,
                 targetSize: aiExtract.targetSize || orderRow.targetSize,
                 targetColor: aiExtract.targetColor || '',
+                targetItemHint: aiExtract.targetItemHint || '',
                 exchangeType: aiExtract.exchangeType || orderRow.exchangeType,
                 note: aiExtract.note || orderRow.note,
               };
@@ -536,20 +541,27 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           if (orderRow.platformOrderId && (!orderRow.phone || !orderRow.address)) {
             const detail = await fetchTikTokOrderDetail(orderRow.platformOrderId).catch(() => null);
             if (detail) {
+              const chatHint = [
+                orderRow.targetItemHint,
+                orderRow.targetColor,
+                orderRow.note,
+                ...(Array.isArray(conv.messages)
+                  ? conv.messages.filter((m) => m?.sender === 'customer').slice(-6).map((m) => m.text || '')
+                  : []),
+              ]
+                .filter(Boolean)
+                .join(' ');
+              const matchedSpecs = pickMatchingOrderItemSpecs(detail, chatHint);
               let finalItemSpec = orderRow.itemSpec;
-              if (detail.itemSpec) {
-                if (orderRow.targetSize) {
+              if (matchedSpecs.length > 0) {
+                const updatedSpecs = matchedSpecs.map((spec) => {
+                  if (!orderRow.targetSize) return spec;
                   const targetSz = orderRow.targetSize.toUpperCase();
                   const sizeTailRe = /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i;
-                  const tailMatch = detail.itemSpec.match(sizeTailRe);
-                  if (tailMatch) {
-                    finalItemSpec = detail.itemSpec.replace(sizeTailRe, targetSz);
-                  } else {
-                    finalItemSpec = `${detail.itemSpec} - ${targetSz}`;
-                  }
-                } else {
-                  finalItemSpec = detail.itemSpec;
-                }
+                  const tailMatch = spec.match(sizeTailRe);
+                  return tailMatch ? spec.replace(sizeTailRe, targetSz) : `${spec} - ${targetSz}`;
+                });
+                finalItemSpec = updatedSpecs.join(' , ');
                 if (orderRow.targetColor) {
                   finalItemSpec = `${finalItemSpec} | Đổi màu: ${orderRow.targetColor}`;
                 }

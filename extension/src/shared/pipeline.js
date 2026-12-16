@@ -373,6 +373,57 @@ export function extractExchangeFromConversation(conv = {}) {
   };
 }
 
+export function pickMatchingOrderItemSpecs(detail = {}, hintText = '') {
+  const items = Array.isArray(detail?.items) ? detail.items : [];
+  if (items.length === 0) {
+    const fallback = String(detail?.itemSpec || '').trim();
+    return fallback ? [fallback] : [];
+  }
+  if (items.length === 1) {
+    const single = String(items[0]?.spec || detail?.itemSpec || '').trim();
+    return single ? [single] : [];
+  }
+
+  const rawHint = String(hintText || '').trim();
+  if (/\b(?:tất cả|tat ca|cả\s*[23]|ca\s*[23]|cả\s*hai|ca\s*hai|cả\s*ba|ca\s*ba|cả\s*đơn|ca\s*don|đổi\s*hết|doi\s*het)\b/i.test(rawHint)) {
+    return items.map((i) => String(i?.spec || '').trim()).filter(Boolean);
+  }
+
+  const normHint = normalizeForMatch(rawHint);
+  if (!normHint) {
+    const first = String(items[0]?.spec || detail?.itemSpec || '').trim();
+    return first ? [first] : [];
+  }
+
+  const hintTokens = new Set(normHint.split(' ').filter((t) => t.length >= 2));
+  const colorTokens = new Set(['trang', 'den', 'kem', 'be', 'xam', 'ghi', 'nau', 'xanh', 'do', 'hong', 'tieu']);
+
+  const scored = items.map((item) => {
+    const itemNorm = normalizeForMatch(`${item.spec || ''} ${item.name || ''} ${item.variant || ''} ${item.sku || ''}`);
+    const itemTokens = itemNorm.split(' ').filter((t) => t.length >= 2);
+    let score = 0;
+    for (const tok of itemTokens) {
+      if (hintTokens.has(tok)) {
+        score += colorTokens.has(tok) ? 4 : 1;
+      }
+    }
+    return { spec: String(item?.spec || '').trim(), score };
+  });
+
+  const strongMatches = scored.filter((s) => s.score >= 4 && s.spec);
+  if (strongMatches.length >= 2) {
+    return strongMatches.map((s) => s.spec);
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored[0]?.spec || String(detail?.itemSpec || '').trim();
+  return top ? [top] : [];
+}
+
+export function pickMatchingOrderItemSpec(detail = {}, hintText = '') {
+  return pickMatchingOrderItemSpecs(detail, hintText).join(' , ');
+}
+
 function buildRewrittenQuery(messages = [], lastCustomerMessage = '', productContext = '') {
   const recentCustomer = (Array.isArray(messages) ? messages : [])
     .filter((m) => m?.sender === 'customer' && m?.text)
@@ -764,11 +815,21 @@ export async function runConversationPipeline({
   }
 
   // 1. Static Human Handoff conditions
+  const shopAskedForPhotoRecently = messages
+    .filter((m) => m?.sender === 'shop')
+    .slice(-2)
+    .some((m) => /(xin ảnh|gửi.*ảnh|chụp.*ảnh|tem mác|video)/i.test(m?.text || ''));
+  const allowGeminiVisionMedia =
+    hasGemini &&
+    Array.isArray(imageUrls) &&
+    imageUrls.length > 0 &&
+    (shopAskedForPhotoRecently || settings.useBuiltinExchangeFlow === false);
+
   const handoffCheck = evaluateHandoff({
     lastMessageText: lastCustomerMessage,
     hasMediaOnly,
     handoffKeywords: settings.handoffKeywords,
-    handoffOnMediaOnly: settings.handoffOnMediaOnly,
+    handoffOnMediaOnly: allowGeminiVisionMedia ? false : settings.handoffOnMediaOnly,
   });
   if (handoffCheck.shouldHandoff) {
     return { action: 'handoff', reason: handoffCheck.reason };

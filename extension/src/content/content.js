@@ -177,16 +177,19 @@
     });
 
     if (!res || res.action === 'skip') {
+      if (conv?.conversationId) sessionSkippedUnread.add(conv.conversationId);
       return false;
     }
 
     if (res.action === 'handoff') {
-      sessionSkippedUnread.add(conv.conversationId);
+      if (conv?.conversationId) sessionSkippedUnread.add(conv.conversationId);
       showToast(`⚠️ Cần nhân viên (${conv.customerName}): ${res.reason}`, true);
-      return true;
+      // In auto-scan mode, return false so scanCycle immediately advances to the next unread chat
+      return !(settings.autoScanUnread && getEffectiveMode() === 'auto');
     }
 
     if (res.action === 'error') {
+      if (conv?.conversationId) sessionSkippedUnread.add(conv.conversationId);
       showToast(`❌ Lỗi AutoSocial: ${res.error}`, true);
       return false;
     }
@@ -324,16 +327,29 @@
       }
 
       if (settings.autoScanUnread && getEffectiveMode() === 'auto') {
-        const unreadList = domAdapter.getUnreadConversations();
-        const nextUnread = unreadList.find((u) => !sessionSkippedUnread.has(u.conversationId));
-        if (nextUnread && nextUnread.element) {
+        let foundNext = false;
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const activeConv = domAdapter.getActiveConversation();
+          const unreadList = domAdapter.getUnreadConversations();
+          const nextUnread = unreadList.find(
+            (u) =>
+              !sessionSkippedUnread.has(u.conversationId) &&
+              u.conversationId !== activeConv?.conversationId
+          );
+          if (!nextUnread || !nextUnread.element) break;
+
+          foundNext = true;
           const prevSnap = domAdapter.getConversationSnapshot();
           nextUnread.element.click();
           const switched = await domAdapter.waitForConversationSwitch(prevSnap, 4500);
-          if (switched) {
-            await processActiveThread();
+          if (!switched) {
+            sessionSkippedUnread.add(nextUnread.conversationId);
+            continue;
           }
-        } else {
+          const handledNext = await processActiveThread();
+          if (handledNext) break;
+        }
+        if (!foundNext) {
           // If current list has no pending items, check "Chưa trả lời" / "Chưa đọc" menu tabs
           domAdapter.switchToPendingMenuTabIfNeeded();
         }

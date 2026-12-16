@@ -149,6 +149,10 @@ export function detectProductChart(messageText, productContext = '') {
             : `\\b${alias.replace(/\s+/g, '\\s+')}\\b`;
         const re = new RegExp(pattern, 'i');
         if (re.test(text)) {
+          // NW1 - NW5 (form có size S) dùng bảng size LT; từ NW6+ dùng bảng NW (Sweater)
+          if (key === 'sweater' && /\bnw\s*[1-5]\b/i.test(text)) {
+            return SIZE_CHARTS.long_tee;
+          }
           // Distinguish 4-size windbreaker/kaki long pants (QN2, QN5...) from 3-size fleece pants (Quần Nỉ)
           if (key === 'quan_ni' && /\b(4 size|vai gio|gio nhan|kaki)\b/i.test(text) && !/\b(vai ni|quan ni|ong suong)\b/i.test(text)) {
             return SIZE_CHARTS.cargo;

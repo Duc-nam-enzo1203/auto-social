@@ -5,6 +5,21 @@
 
 const DEFAULT_TIMEOUT_MS = 20000;
 
+export function normalizeVnPhone(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('84') && digits.length >= 11) {
+    const rest = digits.slice(2);
+    digits = rest.startsWith('0') ? rest : '0' + rest;
+  }
+  if (digits.startsWith('00') && digits.length === 11) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 9 && !digits.startsWith('0')) {
+    digits = '0' + digits;
+  }
+  return digits;
+}
+
 function formatLocalDateInput(d = new Date()) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -81,7 +96,7 @@ export async function checkExistingOrder(webAppUrl, query = {}, fetchFn = fetch)
       body: JSON.stringify({
         action: 'checkExisting',
         customerId: String(query.customerId || '').trim(),
-        phone: String(query.phone || '').trim(),
+        phone: normalizeVnPhone(query.phone || ''),
         platformOrderId: String(query.platformOrderId || '').trim(),
       }),
     });
@@ -130,7 +145,7 @@ export async function appendOrderToSheet(webAppUrl, orderRow = {}, fetchFn = fet
       orderType: orderRow.orderType || 'Đơn đổi',
       customerId: String(orderRow.customerId || '').trim(),
       customerName: formattedName,
-      phone: String(orderRow.phone || '').trim(),
+      phone: normalizeVnPhone(orderRow.phone || ''),
       address: String(orderRow.address || '').trim(),
       platformOrderId: String(orderRow.platformOrderId || '').trim(),
       itemSpec: String(orderRow.itemSpec || '').trim(),

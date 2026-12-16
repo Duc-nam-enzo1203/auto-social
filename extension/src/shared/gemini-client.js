@@ -610,6 +610,10 @@ const EXCHANGE_EXTRACT_SCHEMA = {
       type: 'STRING',
       description: 'Màu MỚI khách muốn đổi sang (ví dụ: Đen, Kem, Trắng) hoặc chuỗi rỗng nếu giữ nguyên màu.',
     },
+    targetItemHint: {
+      type: 'STRING',
+      description: 'Món hàng cụ thể trong đơn có nhiều sản phẩm mà khách muốn đổi (ví dụ: "áo trắng", "áo đen", "quần", hoặc "tất cả"; để rỗng nếu đơn chỉ có 1 món).',
+    },
     exchangeType: {
       type: 'STRING',
       enum: ['normal', 'shop_fault'],
@@ -620,7 +624,7 @@ const EXCHANGE_EXTRACT_SCHEMA = {
       description: 'Tóm tắt ngắn gọn yêu cầu đổi hàng bằng tiếng Việt (tối đa 80 ký tự).',
     },
   },
-  required: ['platformOrderId', 'targetSize', 'targetColor', 'exchangeType', 'note'],
+  required: ['platformOrderId', 'targetSize', 'targetColor', 'targetItemHint', 'exchangeType', 'note'],
 };
 
 /**
@@ -694,6 +698,7 @@ export async function extractExchangeWithGemini({
       platformOrderId: orderIdDigits.length >= 10 ? orderIdDigits : '',
       targetSize,
       targetColor: String(parsed.targetColor || '').trim(),
+      targetItemHint: String(parsed.targetItemHint || '').trim(),
       exchangeType: parsed.exchangeType === 'shop_fault' ? 'shop_fault' : 'normal',
       note: String(parsed.note || '').trim(),
     };

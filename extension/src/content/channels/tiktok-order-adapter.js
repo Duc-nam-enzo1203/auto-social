@@ -63,8 +63,12 @@
 
   function normalizeVnPhone(raw) {
     let digits = String(raw || '').replace(/\D/g, '');
-    if (digits.startsWith('84') && digits.length >= 10) {
-      digits = '0' + digits.slice(2);
+    if (digits.startsWith('84') && digits.length >= 11) {
+      const rest = digits.slice(2);
+      digits = rest.startsWith('0') ? rest : '0' + rest;
+    }
+    if (digits.startsWith('00') && digits.length === 11) {
+      digits = digits.slice(1);
     }
     if (digits.length === 9 && !digits.startsWith('0')) {
       digits = '0' + digits;
@@ -72,12 +76,15 @@
     return digits;
   }
 
-  function extractProductSummary() {
-    const skuLine = Array.from(document.querySelectorAll('div, span')).find((el) =>
+  function extractAllProductItems() {
+    const skuEls = Array.from(document.querySelectorAll('div, span')).filter((el) =>
       /^SKU người bán:/i.test((el.textContent || '').trim())
     );
-    let card = null;
-    if (skuLine) {
+    const items = [];
+    const seen = new Set();
+
+    for (const skuLine of skuEls) {
+      let card = null;
       let cur = skuLine.parentElement;
       for (let i = 0; i < 4 && cur && cur !== document.body; i++) {
         if (/₫/.test(cur.innerText || '')) {
@@ -87,8 +94,8 @@
         cur = cur.parentElement;
       }
       if (!card) card = skuLine.parentElement?.parentElement || null;
-    }
-    if (card) {
+      if (!card) continue;
+
       const lines = (card.innerText || '')
         .split('\n')
         .map((l) => l.trim())
@@ -96,14 +103,29 @@
       const name = lines[0] || '';
       const skuText = lines.find((l) => /^SKU người bán:/i.test(l)) || '';
       const cleanSku = skuText.replace(/^SKU người bán:\s*/i, '').trim();
-      if (cleanSku) return cleanSku;
       const qtyText = lines.find((l) => /₫\s*x\s*\d+/i.test(l)) || '';
-      const variant = lines.find((l) => l !== name && l !== skuText && l !== qtyText && l.length <= 40) || '';
-      return [name, variant].filter(Boolean).join(' · ');
+      const variant = lines.find((l) => l !== name && l !== skuText && l !== qtyText && l.length <= 45) || '';
+      const spec = cleanSku || [name, variant].filter(Boolean).join(' · ');
+      const dedupKey = `${spec}::${variant}::${name}`;
+      if (!spec || seen.has(dedupKey)) continue;
+      seen.add(dedupKey);
+      items.push({ spec, name, sku: cleanSku, variant });
     }
-    const bodyText = document.body?.innerText || '';
-    const m = bodyText.match(/SKU người bán:\s*([^\n]+)/i);
-    return m ? m[1].trim() : '';
+
+    if (items.length === 0) {
+      const bodyText = document.body?.innerText || '';
+      const m = bodyText.match(/SKU người bán:\s*([^\n]+)/i);
+      if (m) {
+        const spec = m[1].trim();
+        items.push({ spec, name: '', sku: spec, variant: '' });
+      }
+    }
+    return items;
+  }
+
+  function extractProductSummary() {
+    const items = extractAllProductItems();
+    return items[0]?.spec || '';
   }
 
   function extractBuyerInfo() {
@@ -188,7 +210,8 @@
       urlParams.get('order_no') ||
       document.querySelector('[data-log_main_order_id]')?.getAttribute('data-log_main_order_id') ||
       '';
-    const itemSpec = extractProductSummary();
+    const items = extractAllProductItems();
+    const itemSpec = items[0]?.spec || '';
     const { customerName, phone, address } = extractBuyerInfo();
     const deliveredDate = await extractDeliveredDateFromLogisticsDrawer().catch(() => '');
 
@@ -198,6 +221,7 @@
       phone,
       address,
       itemSpec,
+      items,
       deliveredDate,
     };
   }

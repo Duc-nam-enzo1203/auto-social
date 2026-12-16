@@ -26,7 +26,7 @@ import {
 } from '../src/shared/size-advisor.js';
 import { enforceChannelPolicy } from '../src/shared/policy-guard.js';
 import { extractOrderDetails } from '../src/shared/order-advisor.js';
-import { testSheetConnection, checkExistingOrder, appendOrderToSheet } from '../src/shared/sheet-client.js';
+import { testSheetConnection, checkExistingOrder, appendOrderToSheet, normalizeVnPhone } from '../src/shared/sheet-client.js';
 import {
   listPendingReviews,
   markReviewResultOnSheet,
@@ -36,7 +36,7 @@ import {
 import { testBackendConnection, syncOrderToBackend, searchBackendProducts } from '../src/shared/backend-client.js';
 import { adviseJtOrder, normalizeJtStatus } from '../src/shared/jt-advisor.js';
 import { selectProductImagesForReply } from '../src/shared/pipeline.js';
-import { runConversationPipeline } from '../src/shared/pipeline.js';
+import { pickMatchingOrderItemSpec, pickMatchingOrderItemSpecs, runConversationPipeline } from '../src/shared/pipeline.js';
 import {
   extractStylePairs,
   mergeLearnedExamples,
@@ -1130,13 +1130,15 @@ test('lookupOrderDeliveredDate stops exchange (>15 days since 25/11 delivery) ev
 });
 
 test('resolveExchangeWindowDays reads custom exchange window (e.g. 20 days) from .md prompt', async () => {
+  const d = new Date(Date.now() - 18 * 86_400_000);
+  const delivered18DaysAgo = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
   const res = await runConversationPipeline({
     payload: {
       channel: 'tiktok',
       conversationId: 'delivered-within-20d',
       customerName: 'Khách 20 Ngày',
       lastCustomerMessage: 'Mình muốn đổi sang size L ạ',
-      orderContext: 'Đơn #587256346754582524 | Ngày đặt: 24/11/2026 | Trạng thái: Đã giao hàng | Phân loại: Màu Đen, M',
+      orderContext: `Đơn #587256346754582524 | Ngày đặt: ${delivered18DaysAgo} | Trạng thái: Đã giao hàng | Phân loại: Màu Đen, M`,
       messages: [{ sender: 'customer', text: 'Mình muốn đổi sang size L ạ' }],
     },
     settings: {
@@ -1147,16 +1149,80 @@ test('resolveExchangeWindowDays reads custom exchange window (e.g. 20 days) from
       useBuiltinExchangeFlow: false,
       tiktokPrompt: 'Đổi size theo nhu cầu: điều kiện trong 20 ngày từ ngày nhận.',
     },
-    lookupOrderDeliveredDate: async () => '25/11/2026',
+    lookupOrderDeliveredDate: async () => delivered18DaysAgo,
     generateAiReply: async () => ({
       shouldHandoff: false,
       shouldStar: false,
       handoffReason: '',
       confidence: 'high',
-      reply: 'Dạ đơn mình giao ngày 25/11 vẫn trong hạn 20 ngày, bạn gửi giúp shop ảnh tem mác nhé!',
+      reply: 'Dạ đơn mình vẫn trong hạn 20 ngày, bạn gửi giúp shop ảnh tem mác nhé!',
     }),
   });
 
   assert.equal(res.action, 'reply');
   assert.equal(res.source, 'gemini');
+});
+
+test('pink_girl983: Media-only reply after shop asks for tag photo routes to Gemini Vision when built-in exchange flow is off', async () => {
+  const res = await runConversationPipeline({
+    payload: {
+      channel: 'tiktok',
+      conversationId: 'pink-girl-983',
+      customerName: 'pink_girl983',
+      lastCustomerMessage: '',
+      hasMediaOnly: true,
+      hasTrailingMedia: true,
+      imageUrls: ['https://example.com/tag-photo.jpg'],
+      orderContext: 'Đơn #587749154045395985 | Ngày đặt: 12/12/2026 | Trạng thái: Đã giao hàng | Phân loại: Màu Đen, L',
+      messages: [
+        { sender: 'customer', text: 'Mình muốn đổi sang size M' },
+        { sender: 'shop', text: 'Mình vui lòng cho shop xin ảnh thể hiện rõ sản phẩm còn nguyên tem mác ạ' },
+        { sender: 'customer', text: '', hasMedia: true },
+      ],
+    },
+    settings: {
+      ...DEFAULT_SETTINGS,
+      mode: 'auto',
+      geminiApiKey: 'test-key',
+      geminiFallback: true,
+      handoffOnMediaOnly: true,
+      useBuiltinExchangeFlow: false,
+    },
+    generateAiReply: async () => ({
+      shouldHandoff: false,
+      shouldStar: true,
+      handoffReason: '',
+      confidence: 'high',
+      reply: 'Dạ shop đã nhận được ảnh tem mác và hỗ trợ đổi sang size M thành công cho mình rồi ạ!',
+    }),
+  });
+
+  assert.equal(res.action, 'reply');
+  assert.equal(res.source, 'gemini');
+  assert.equal(res.shouldStar, true);
+});
+
+test('normalizeVnPhone strips (+84)0... and +84... cleanly to 10-digit 0... format', () => {
+  assert.equal(normalizeVnPhone('(+84)0971829021'), '0971829021');
+  assert.equal(normalizeVnPhone('(+84)971829021'), '0971829021');
+  assert.equal(normalizeVnPhone('+84 971 829 021'), '0971829021');
+  assert.equal(normalizeVnPhone('0971829021'), '0971829021');
+});
+
+test('vtrg_03: pickMatchingOrderItemSpec selects the white shirt from a 2-item order when customer says "đổi áo trắng"', () => {
+  const detail = {
+    itemSpec: 'LT1 - ĐEN - L',
+    items: [
+      { spec: 'LT1 - ĐEN - L', name: 'Áo Thun Dài Tay Dream Tears', sku: 'LT1 - ĐEN - L', variant: 'Màu Đen, L' },
+      { spec: 'LT4 - TRẮNG - L', name: 'Áo Thun Dài Tay BEYOND Dream Tears', sku: 'LT4 - TRẮNG - L', variant: 'Màu Trắng, L' },
+    ],
+  };
+  const chosen = pickMatchingOrderItemSpec(detail, 'áo trắng Mình muốn đổi áo trắng xuống sz M ạ');
+  assert.equal(chosen, 'LT4 - TRẮNG - L');
+
+  const bothAll = pickMatchingOrderItemSpecs(detail, 'Mình muốn đổi cả 2 áo xuống sz M ạ');
+  assert.deepEqual(bothAll, ['LT1 - ĐEN - L', 'LT4 - TRẮNG - L']);
+
+  const bothNamed = pickMatchingOrderItemSpecs(detail, 'Đổi áo đen và áo trắng xuống sz M');
+  assert.deepEqual(bothNamed, ['LT1 - ĐEN - L', 'LT4 - TRẮNG - L']);
 });
