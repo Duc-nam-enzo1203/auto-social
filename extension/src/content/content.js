@@ -36,7 +36,23 @@
   let toastTimer = null;
   let lastLearnedSignature = '';
   let pendingCopilotDraft = null;
-  const sessionSkippedUnread = new Set();
+  const sessionSkippedUnread = new Map(); // conversationId -> timestamp (60s TTL)
+  const SKIP_TTL_MS = 60000;
+
+  function markSkippedUnread(id) {
+    if (id) sessionSkippedUnread.set(id, Date.now());
+  }
+
+  function isSkippedUnread(id) {
+    if (!id) return false;
+    const ts = sessionSkippedUnread.get(id);
+    if (!ts) return false;
+    if (Date.now() - ts > SKIP_TTL_MS) {
+      sessionSkippedUnread.delete(id);
+      return false;
+    }
+    return true;
+  }
 
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -147,10 +163,12 @@
     }
 
     if (!conv.lastSenderIsCustomer) {
+      markSkippedUnread(conv.conversationId);
       return false;
     }
 
     if (!force && settings.onlyReplyUnreplied !== false && !conv.isUnreplied) {
+      markSkippedUnread(conv.conversationId);
       return false;
     }
 
@@ -177,19 +195,19 @@
     });
 
     if (!res || res.action === 'skip') {
-      if (conv?.conversationId) sessionSkippedUnread.add(conv.conversationId);
+      markSkippedUnread(conv?.conversationId);
       return false;
     }
 
     if (res.action === 'handoff') {
-      if (conv?.conversationId) sessionSkippedUnread.add(conv.conversationId);
+      markSkippedUnread(conv?.conversationId);
       showToast(`⚠️ Cần nhân viên (${conv.customerName}): ${res.reason}`, true);
       // In auto-scan mode, return false so scanCycle immediately advances to the next unread chat
       return !(settings.autoScanUnread && getEffectiveMode() === 'auto');
     }
 
     if (res.action === 'error') {
-      if (conv?.conversationId) sessionSkippedUnread.add(conv.conversationId);
+      markSkippedUnread(conv?.conversationId);
       showToast(`❌ Lỗi AutoSocial: ${res.error}`, true);
       return false;
     }
@@ -203,7 +221,13 @@
         // Re-check enabled state & active conversation after delay (prevents sending to wrong customer)
         if (!settings.enabled) return false;
         const currentConv = domAdapter.getActiveConversation();
-        if (!currentConv || currentConv.conversationId !== conv.conversationId) {
+        const sameConversation =
+          currentConv &&
+          (currentConv.conversationId === conv.conversationId ||
+            (currentConv.customerName &&
+              conv.customerName &&
+              currentConv.customerName.trim().toLowerCase() === conv.customerName.trim().toLowerCase()));
+        if (!sameConversation) {
           showToast(`⏭️ Đã chuyển sang hội thoại khác, hủy gửi nhầm cho ${conv.customerName}.`);
           return false;
         }
@@ -219,13 +243,17 @@
 
         const fillRes = domAdapter.fillChatInput(res.replyText);
         if (!fillRes.ok) {
+          console.warn('[AutoTik] fillChatInput failed:', fillRes.error);
           showToast(`❌ ${fillRes.error}`, true);
+          await sleep(1200);
           return false;
         }
         await sleep(350);
         const sendRes = domAdapter.clickSendButton();
         if (!sendRes.ok) {
+          console.warn('[AutoTik] clickSendButton failed:', sendRes.error);
           showToast(`❌ ${sendRes.error}`, true);
+          await sleep(1200);
           return false;
         }
 
@@ -328,12 +356,12 @@
 
       if (settings.autoScanUnread && getEffectiveMode() === 'auto') {
         let foundNext = false;
-        for (let attempt = 0; attempt < 8; attempt++) {
+        for (let attempt = 0; attempt < 15; attempt++) {
           const activeConv = domAdapter.getActiveConversation();
           const unreadList = domAdapter.getUnreadConversations();
           const nextUnread = unreadList.find(
             (u) =>
-              !sessionSkippedUnread.has(u.conversationId) &&
+              !isSkippedUnread(u.conversationId) &&
               u.conversationId !== activeConv?.conversationId
           );
           if (!nextUnread || !nextUnread.element) break;
@@ -343,11 +371,15 @@
           nextUnread.element.click();
           const switched = await domAdapter.waitForConversationSwitch(prevSnap, 4500);
           if (!switched) {
-            sessionSkippedUnread.add(nextUnread.conversationId);
+            markSkippedUnread(nextUnread.conversationId);
             continue;
           }
           const handledNext = await processActiveThread();
-          if (handledNext) break;
+          if (!handledNext) {
+            markSkippedUnread(nextUnread.conversationId);
+          } else {
+            break;
+          }
         }
         if (!foundNext) {
           // If current list has no pending items, check "Chưa trả lời" / "Chưa đọc" menu tabs

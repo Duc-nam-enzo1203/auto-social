@@ -295,10 +295,9 @@
   function isTikTokBuiltInBotMessage(msgEl, rawText) {
     const txt = (rawText || msgEl?.textContent || '').toLowerCase();
     return (
-      txt.includes('câu trả lời tự động từ chatbot') ||
-      txt.includes('câu trả lời tự động từ lời chào') ||
-      txt.includes('auto-reply from chatbot') ||
-      txt.includes('auto-reply from greeting')
+      txt.includes('câu trả lời tự động từ') ||
+      txt.includes('auto-reply from') ||
+      (txt.includes('cancel your order') && txt.includes('your refund will be processed'))
     );
   }
 
