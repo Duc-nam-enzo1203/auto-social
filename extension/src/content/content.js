@@ -39,19 +39,27 @@
   const sessionSkippedUnread = new Map(); // conversationId -> timestamp (60s TTL)
   const SKIP_TTL_MS = 60000;
 
-  function markSkippedUnread(id) {
-    if (id) sessionSkippedUnread.set(id, Date.now());
+  function markSkippedUnread(id, customerName = '') {
+    const now = Date.now();
+    if (id) sessionSkippedUnread.set(id, now);
+    const cleanName = String(customerName || '').trim().toLowerCase();
+    if (cleanName) sessionSkippedUnread.set(`name:${cleanName}`, now);
   }
 
-  function isSkippedUnread(id) {
-    if (!id) return false;
-    const ts = sessionSkippedUnread.get(id);
-    if (!ts) return false;
-    if (Date.now() - ts > SKIP_TTL_MS) {
-      sessionSkippedUnread.delete(id);
-      return false;
-    }
-    return true;
+  function isSkippedUnread(id, customerName = '') {
+    const now = Date.now();
+    const checkKey = (k) => {
+      if (!k) return false;
+      const ts = sessionSkippedUnread.get(k);
+      if (!ts) return false;
+      if (now - ts > SKIP_TTL_MS) {
+        sessionSkippedUnread.delete(k);
+        return false;
+      }
+      return true;
+    };
+    const cleanName = String(customerName || '').trim().toLowerCase();
+    return checkKey(id) || (cleanName ? checkKey(`name:${cleanName}`) : false);
   }
 
   function sleep(ms) {
@@ -163,12 +171,12 @@
     }
 
     if (!conv.lastSenderIsCustomer) {
-      markSkippedUnread(conv.conversationId);
+      markSkippedUnread(conv.conversationId, conv.customerName);
       return false;
     }
 
     if (!force && settings.onlyReplyUnreplied !== false && !conv.isUnreplied) {
-      markSkippedUnread(conv.conversationId);
+      markSkippedUnread(conv.conversationId, conv.customerName);
       return false;
     }
 
@@ -194,20 +202,24 @@
       },
     });
 
+    if (res) {
+      console.info('[AutoTik]', conv.customerName, res.action, res.reason || res.source || '');
+    }
+
     if (!res || res.action === 'skip') {
-      markSkippedUnread(conv?.conversationId);
+      markSkippedUnread(conv?.conversationId, conv?.customerName);
       return false;
     }
 
     if (res.action === 'handoff') {
-      markSkippedUnread(conv?.conversationId);
+      markSkippedUnread(conv?.conversationId, conv?.customerName);
       showToast(`⚠️ Cần nhân viên (${conv.customerName}): ${res.reason}`, true);
       // In auto-scan mode, return false so scanCycle immediately advances to the next unread chat
       return !(settings.autoScanUnread && getEffectiveMode() === 'auto');
     }
 
     if (res.action === 'error') {
-      markSkippedUnread(conv?.conversationId);
+      markSkippedUnread(conv?.conversationId, conv?.customerName);
       showToast(`❌ Lỗi AutoSocial: ${res.error}`, true);
       return false;
     }
@@ -358,11 +370,13 @@
         let foundNext = false;
         for (let attempt = 0; attempt < 15; attempt++) {
           const activeConv = domAdapter.getActiveConversation();
+          const activeName = (activeConv?.customerName || '').trim().toLowerCase();
           const unreadList = domAdapter.getUnreadConversations();
           const nextUnread = unreadList.find(
             (u) =>
-              !isSkippedUnread(u.conversationId) &&
-              u.conversationId !== activeConv?.conversationId
+              !isSkippedUnread(u.conversationId, u.customerName) &&
+              u.conversationId !== activeConv?.conversationId &&
+              (!activeName || (u.customerName || '').trim().toLowerCase() !== activeName)
           );
           if (!nextUnread || !nextUnread.element) break;
 
@@ -371,12 +385,12 @@
           nextUnread.element.click();
           const switched = await domAdapter.waitForConversationSwitch(prevSnap, 4500);
           if (!switched) {
-            markSkippedUnread(nextUnread.conversationId);
+            markSkippedUnread(nextUnread.conversationId, nextUnread.customerName);
             continue;
           }
           const handledNext = await processActiveThread();
           if (!handledNext) {
-            markSkippedUnread(nextUnread.conversationId);
+            markSkippedUnread(nextUnread.conversationId, nextUnread.customerName);
           } else {
             break;
           }
@@ -481,8 +495,14 @@
             return true;
           }
           if (msg?.type === 'SCAN_NOW') {
-            sessionSkippedUnread.clear();
-            scanCycle(true).then(() => sendResponse({ ok: true }));
+            (async () => {
+              for (let w = 0; w < 20 && isProcessing; w++) {
+                await sleep(300);
+              }
+              sessionSkippedUnread.clear();
+              await scanCycle(true);
+              sendResponse({ ok: true });
+            })();
             return true;
           }
           if (msg?.type === 'CREATE_ORDER_ACTIVE_STARRED') {

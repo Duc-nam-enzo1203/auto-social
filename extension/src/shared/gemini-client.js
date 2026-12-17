@@ -105,47 +105,63 @@ async function postWithRetry(
   return lastResponse;
 }
 
+let geminiKeyCursor = 0;
+
+/**
+ * Parse one or more Gemini API keys from a string (newline/comma/semicolon-separated) or array.
+ * @param {string|string[]} raw
+ * @returns {string[]}
+ */
+export function parseGeminiApiKeys(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map((k) => String(k || '').trim()).filter(Boolean))];
+  }
+  return [
+    ...new Set(
+      String(raw || '')
+        .split(/[\r\n,;]+/)
+        .map((k) => k.trim())
+        .filter(Boolean)
+    ),
+  ];
+}
+
 async function postWithModelFallback(
   model,
   requestOpts,
   { apiKey = '', fetchImpl, sleepImpl, timeoutMs = 15000 }
 ) {
+  const keys = parseGeminiApiKeys(apiKey);
+  const keyList = keys.length > 0 ? keys : [''];
+  const startIdx = keyList.length > 1 ? geminiKeyCursor++ % keyList.length : 0;
   const candidates = [model, ...FALLBACK_MODELS.filter((m) => m !== model)];
+
   let response = null;
   let usedModel = model;
   let availableModels = [];
 
-  for (let i = 0; i < candidates.length; i++) {
-    const candidate = candidates[i];
-    const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidate)}:generateContent`;
-    response = await postWithRetry(url, requestOpts, {
-      fetchImpl,
-      sleepImpl,
-      retries: i === 0 ? 2 : 1,
-      timeoutMs,
-    });
-    usedModel = candidate;
-    if (response.ok) {
-      return { response, usedModel, availableModels };
-    }
-    if (![408, 503, 429, 404].includes(response.status)) {
-      break;
-    }
-  }
+  for (let k = 0; k < keyList.length; k++) {
+    const currentKey = keyList[(startIdx + k) % keyList.length];
+    const keyOpts = currentKey
+      ? {
+          ...requestOpts,
+          headers: {
+            ...(requestOpts?.headers || {}),
+            'x-goog-api-key': currentKey,
+          },
+        }
+      : requestOpts;
 
-  // If hardcoded model IDs returned 404/503/408, discover real models supported by this API key
-  if (apiKey && [404, 503, 408, 429].includes(response?.status)) {
-    availableModels = await listGeminiModels(apiKey, fetchImpl);
-    for (const m of availableModels) {
-      if (candidates.includes(m.id)) continue;
-      const url = `${GEMINI_API_BASE}/${encodeURIComponent(m.id)}:generateContent`;
-      response = await postWithRetry(url, requestOpts, {
+    for (let i = 0; i < candidates.length; i++) {
+      const candidate = candidates[i];
+      const url = `${GEMINI_API_BASE}/${encodeURIComponent(candidate)}:generateContent`;
+      response = await postWithRetry(url, keyOpts, {
         fetchImpl,
         sleepImpl,
-        retries: 0,
+        retries: i === 0 ? 2 : 1,
         timeoutMs,
       });
-      usedModel = m.id;
+      usedModel = candidate;
       if (response.ok) {
         return { response, usedModel, availableModels };
       }
@@ -153,6 +169,34 @@ async function postWithModelFallback(
         break;
       }
     }
+
+    // If hardcoded model IDs returned 404/503/408/429, discover real models supported by this API key
+    if (currentKey && [404, 503, 408, 429].includes(response?.status)) {
+      availableModels = await listGeminiModels(currentKey, fetchImpl);
+      for (const m of availableModels) {
+        if (candidates.includes(m.id)) continue;
+        const url = `${GEMINI_API_BASE}/${encodeURIComponent(m.id)}:generateContent`;
+        response = await postWithRetry(url, keyOpts, {
+          fetchImpl,
+          sleepImpl,
+          retries: 0,
+          timeoutMs,
+        });
+        usedModel = m.id;
+        if (response.ok) {
+          return { response, usedModel, availableModels };
+        }
+        if (![408, 503, 429, 404].includes(response.status)) {
+          break;
+        }
+      }
+    }
+
+    // If we have more keys and this key hit quota/rate-limit/auth/model error, failover to next key
+    if (k < keyList.length - 1 && [429, 503, 403, 400, 408, 404].includes(response?.status)) {
+      continue;
+    }
+    break;
   }
 
   return { response, usedModel, availableModels };

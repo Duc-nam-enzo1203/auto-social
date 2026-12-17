@@ -19,6 +19,8 @@ import {
   clearLearnedExamples,
   getCopilotStats,
   getSyncMeta,
+  getRules,
+  getKbDocs,
   applyDashboardSync,
 } from '../shared/storage.js';
 import { parseKnowledgeDocument } from '../shared/local-kb.js';
@@ -154,6 +156,43 @@ function renderSyncStatus(meta) {
       : `Đã đồng bộ lúc ${formatTime(meta.syncedAt)}: ${meta.productsCount ?? 0} SP · ${meta.rulesCount ?? 0} Rules · ${meta.docsCount ?? 0} Tài liệu`;
   if ($('syncDashboardStatus')) $('syncDashboardStatus').textContent = text;
   if ($('syncSettingsStatus')) $('syncSettingsStatus').textContent = text;
+
+  const previewEl = $('syncedMdPreview');
+  if (previewEl) {
+    Promise.all([getSettings(), getRules(), getKbDocs()]).then(([s, rules, docs]) => {
+      const lines = [
+        '# 1. Ngữ cảnh dùng chung',
+        String(s.shopPrompt || '').trim(),
+        '',
+        '# 2. Ngữ cảnh TikTok Shop',
+        String(s.tiktokPrompt || '').trim(),
+        '',
+        '# 3. Ngữ cảnh Fanpage (Meta)',
+        String(s.metaPrompt || '').trim(),
+        '',
+        '# 4. Từ khóa chuyển nhân viên (Handoff)',
+        (Array.isArray(s.handoffKeywords) ? s.handoffKeywords : []).join(', '),
+        '',
+        `# 5. Rules từ khóa (${rules.length})`,
+        ...rules.map((r) => {
+          const patterns = Array.isArray(r.patterns) ? r.patterns.join(', ') : String(r.patterns || '');
+          const reply = String(r.reply || '').trim();
+          return `- [${r.enabled !== false ? 'BẬT' : 'TẮT'}] ${r.name} (${r.channel || 'all'}, ưu tiên ${r.priority})${patterns ? `\n  Từ khóa: ${patterns}` : ''}${reply ? `\n  Trả lời: ${reply}` : ''}`;
+        }),
+        '',
+        `# 6. Tài liệu Offline (KB: ${docs.length})`,
+        ...docs.map((d) => {
+          const body =
+            String(d.content || d.rawText || '').trim() ||
+            (Array.isArray(d.chunks)
+              ? d.chunks.map((c) => `${c.title ? `### ${c.title}\n` : ''}${c.text || c.content || ''}`).join('\n\n').trim()
+              : '');
+          return `## ${d.name}\n${body}`;
+        }),
+      ];
+      previewEl.value = lines.join('\n');
+    }).catch(() => { });
+  }
 }
 
 $('syncDashboardBtn')?.addEventListener('click', async () => {
@@ -403,17 +442,11 @@ $('clearMetaLogsBtn')?.addEventListener('click', async () => {
 });
 
 // AI & Shop settings
-$('toggleKeyBtn').addEventListener('click', () => {
-  const input = $('geminiApiKey');
-  const isPass = input.type === 'password';
-  input.type = isPass ? 'text' : 'password';
-  $('toggleKeyBtn').textContent = isPass ? 'Ẩn' : 'Hiện';
-});
-
 $('testGeminiBtn').addEventListener('click', async () => {
   const apiKey = $('geminiApiKey').value.trim();
+  const keyCount = apiKey.split(/[\r\n,;]+/).map((k) => k.trim()).filter(Boolean).length;
   const model = $('geminiModel').value;
-  $('geminiTestResult').textContent = 'Đang kiểm tra...';
+  $('geminiTestResult').textContent = keyCount > 1 ? `Đang kiểm tra (${keyCount} keys)...` : 'Đang kiểm tra...';
   const res = await chrome.runtime.sendMessage({
     type: 'TEST_GEMINI',
     payload: { apiKey, model },

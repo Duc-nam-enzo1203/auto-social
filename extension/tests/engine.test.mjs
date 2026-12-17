@@ -13,6 +13,8 @@ import {
   extractExchangeWithGemini,
   generateGeminiReply,
   maskSensitivePii,
+  parseGeminiApiKeys,
+  testGeminiConnection,
 } from '../src/shared/gemini-client.js';
 import {
   stripDiacritics,
@@ -785,8 +787,9 @@ test('pipeline verifies exchange tag photos via Vision (no -> ask tag, unclear -
     settings: aiSettings,
     verifyTagPhoto: async () => ({ hasTag: 'unclear', reason: 'Ảnh quá mờ' }),
   });
-  assert.equal(unclearRes.action, 'handoff');
-  assert.match(unclearRes.reason, /Ảnh tem mác chưa rõ/);
+  assert.equal(unclearRes.action, 'reply');
+  assert.equal(unclearRes.shouldStar, true);
+  assert.match(unclearRes.replyText, /tem mác/i);
 
   const yesRes = await runConversationPipeline({
     payload: basePayload,
@@ -1225,4 +1228,34 @@ test('vtrg_03: pickMatchingOrderItemSpec selects the white shirt from a 2-item o
 
   const bothNamed = pickMatchingOrderItemSpecs(detail, 'Đổi áo đen và áo trắng xuống sz M');
   assert.deepEqual(bothNamed, ['LT1 - ĐEN - L', 'LT4 - TRẮNG - L']);
+});
+
+test('parseGeminiApiKeys and postWithModelFallback rotate and failover on 429 quota error', async () => {
+  assert.deepEqual(parseGeminiApiKeys('key-1\nkey-2, key-3; key-1'), ['key-1', 'key-2', 'key-3']);
+
+  const seenKeys = [];
+  const res = await testGeminiConnection(
+    'key-1\nkey-2',
+    'gemini-3.8-flash',
+    async (url, opts) => {
+      if (String(url).includes('/models?')) {
+        return { ok: true, status: 200, json: async () => ({ models: [] }) };
+      }
+      const key = opts?.headers?.['x-goog-api-key'];
+      seenKeys.push(key);
+      if (key === 'key-1') {
+        return { ok: false, status: 429, text: async () => 'RESOURCE_EXHAUSTED' };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+      };
+    },
+    async () => {}
+  );
+
+  assert.equal(res.ok, true);
+  assert.ok(seenKeys.includes('key-1'));
+  assert.ok(seenKeys.includes('key-2'));
 });

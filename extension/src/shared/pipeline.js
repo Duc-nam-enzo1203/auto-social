@@ -749,8 +749,22 @@ export async function runConversationPipeline({
 
       if (tagCheck?.hasTag === 'unclear') {
         return {
-          action: 'handoff',
-          reason: `Ảnh tem mác chưa rõ (${tagCheck.reason || 'ảnh mờ/che khuất'}), cần nhân viên kiểm tra trực tiếp`,
+          action: 'reply',
+          source: 'rule',
+          ruleName: 'Policy: Yêu cầu ảnh rõ tem mác',
+          confidence: 'medium',
+          shouldStar: true,
+          replyText:
+            'Dạ ảnh mình gửi hơi mờ/chưa thấy rõ phần tem mác ạ. Mình vui lòng chụp lại giúp shop ảnh rõ nét phần tem mác/tag của sản phẩm thì shop mới hỗ trợ đổi hàng cho mình được nhé ạ!',
+          conversationId,
+          messageHash,
+          logEntry: {
+            type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+            source: 'Policy: Yêu cầu ảnh rõ tem mác',
+            customerMessage: lastCustomerMessage || '[Hình ảnh]',
+            replyText:
+              'Dạ ảnh mình gửi hơi mờ/chưa thấy rõ phần tem mác ạ. Mình vui lòng chụp lại giúp shop ảnh rõ nét phần tem mác/tag của sản phẩm thì shop mới hỗ trợ đổi hàng cho mình được nhé ạ!',
+          },
         };
       }
     }
@@ -829,7 +843,7 @@ export async function runConversationPipeline({
     lastMessageText: lastCustomerMessage,
     hasMediaOnly,
     handoffKeywords: settings.handoffKeywords,
-    handoffOnMediaOnly: allowGeminiVisionMedia ? false : settings.handoffOnMediaOnly,
+    handoffOnMediaOnly: allowGeminiVisionMedia || hasGemini ? false : settings.handoffOnMediaOnly,
   });
   if (handoffCheck.shouldHandoff) {
     return { action: 'handoff', reason: handoffCheck.reason };
