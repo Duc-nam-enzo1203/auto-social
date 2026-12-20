@@ -15,6 +15,7 @@ import {
 } from '../shared/storage.js';
 import { computeMessageHash } from '../shared/rules-engine.js';
 import {
+  applyExchangeColorAndSize,
   extractExchangeFromConversation,
   pickMatchingOrderItemSpecs,
   runConversationPipeline,
@@ -554,17 +555,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
               const matchedSpecs = pickMatchingOrderItemSpecs(detail, chatHint);
               let finalItemSpec = orderRow.itemSpec;
               if (matchedSpecs.length > 0) {
-                const updatedSpecs = matchedSpecs.map((spec) => {
-                  if (!orderRow.targetSize) return spec;
-                  const targetSz = orderRow.targetSize.toUpperCase();
-                  const sizeTailRe = /(?<=\s|-)((?:2XL|XXL|XL|XS|S|M|L))(?=\s*$)/i;
-                  const tailMatch = spec.match(sizeTailRe);
-                  return tailMatch ? spec.replace(sizeTailRe, targetSz) : `${spec} - ${targetSz}`;
-                });
+                const updatedSpecs = matchedSpecs.map((spec) =>
+                  applyExchangeColorAndSize(spec, orderRow.targetColor, orderRow.targetSize)
+                );
                 finalItemSpec = updatedSpecs.join(' , ');
-                if (orderRow.targetColor) {
-                  finalItemSpec = `${finalItemSpec} | Đổi màu: ${orderRow.targetColor}`;
-                }
               }
               const cleanDetailName =
                 detail.customerName && !/\*{3,}/.test(detail.customerName) ? detail.customerName : '';

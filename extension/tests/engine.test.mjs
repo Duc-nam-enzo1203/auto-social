@@ -38,7 +38,7 @@ import {
 import { testBackendConnection, syncOrderToBackend, searchBackendProducts } from '../src/shared/backend-client.js';
 import { adviseJtOrder, normalizeJtStatus } from '../src/shared/jt-advisor.js';
 import { selectProductImagesForReply } from '../src/shared/pipeline.js';
-import { pickMatchingOrderItemSpec, pickMatchingOrderItemSpecs, runConversationPipeline } from '../src/shared/pipeline.js';
+import { applyExchangeColorAndSize, pickMatchingOrderItemSpec, pickMatchingOrderItemSpecs, runConversationPipeline } from '../src/shared/pipeline.js';
 import {
   extractStylePairs,
   mergeLearnedExamples,
@@ -1258,4 +1258,19 @@ test('parseGeminiApiKeys and postWithModelFallback rotate and failover on 429 qu
   assert.equal(res.ok, true);
   assert.ok(seenKeys.includes('key-1'));
   assert.ok(seenKeys.includes('key-2'));
+});
+
+test('applyExchangeColorAndSize replaces color & size inline in SKU notation', () => {
+  assert.equal(
+    applyExchangeColorAndSize('NW3 - XANH THAN ĐẬM - S', 'Đen', ''),
+    'NW3 - ĐEN - S'
+  );
+  assert.equal(
+    applyExchangeColorAndSize('NW3 - XANH THAN ĐẬM - M', 'Đen', 'L'),
+    'NW3 - ĐEN - L'
+  );
+  assert.equal(
+    applyExchangeColorAndSize('AP55 - TRẮNG - XL', '', 'm'),
+    'AP55 - TRẮNG - M'
+  );
 });

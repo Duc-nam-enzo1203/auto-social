@@ -420,6 +420,56 @@ export function pickMatchingOrderItemSpecs(detail = {}, hintText = '') {
   return top ? [top] : [];
 }
 
+/**
+ * Replaces the color and/or size segment inside a short SKU spec
+ * (e.g. "NW3 - XANH THAN ĐẬM - S" + color "Đen" -> "NW3 - ĐEN - S").
+ * @param {string} spec
+ * @param {string} [targetColor='']
+ * @param {string} [targetSize='']
+ * @returns {string}
+ */
+export function applyExchangeColorAndSize(spec, targetColor = '', targetSize = '') {
+  const raw = String(spec || '').trim();
+  if (!raw) return '';
+
+  const sizeRe = /^(2XL|XXL|XL|XS|S|M|L)$/i;
+  let parts = raw.split(/\s+-\s+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 0) parts = [raw];
+
+  const cleanColor = String(targetColor || '').trim();
+  if (cleanColor) {
+    const colorUpper = cleanColor.toLocaleUpperCase('vi-VN');
+    if (parts.length >= 3) {
+      const last = parts[parts.length - 1];
+      if (sizeRe.test(last)) {
+        parts = [parts[0], colorUpper, last];
+      } else {
+        parts = [parts[0], colorUpper];
+      }
+    } else if (parts.length === 2) {
+      if (sizeRe.test(parts[1])) {
+        parts = [parts[0], colorUpper, parts[1]];
+      } else {
+        parts = [parts[0], colorUpper];
+      }
+    } else {
+      parts = [parts[0], colorUpper];
+    }
+  }
+
+  const cleanSize = String(targetSize || '').trim();
+  if (cleanSize) {
+    const sizeUpper = cleanSize.toUpperCase();
+    if (parts.length >= 2 && sizeRe.test(parts[parts.length - 1])) {
+      parts[parts.length - 1] = sizeUpper;
+    } else {
+      parts.push(sizeUpper);
+    }
+  }
+
+  return parts.join(' - ');
+}
+
 export function pickMatchingOrderItemSpec(detail = {}, hintText = '') {
   return pickMatchingOrderItemSpecs(detail, hintText).join(' , ');
 }

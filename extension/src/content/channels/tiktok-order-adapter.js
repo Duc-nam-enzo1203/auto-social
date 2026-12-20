@@ -77,9 +77,12 @@
   }
 
   function extractAllProductItems() {
-    const skuEls = Array.from(document.querySelectorAll('div, span')).filter((el) =>
-      /^SKU người bán:/i.test((el.textContent || '').trim())
-    );
+    const skuEls = Array.from(document.querySelectorAll('div, span')).filter((el) => {
+      const txt = (el.textContent || '').trim();
+      if (!/^SKU người bán:/i.test(txt)) return false;
+      // Keep leaf-most SKU elements so outer wrapper divs aren't matched
+      return !Array.from(el.children).some((c) => /^SKU người bán:/i.test((c.textContent || '').trim()));
+    });
     const items = [];
     const seen = new Set();
 
@@ -96,13 +99,24 @@
       if (!card) card = skuLine.parentElement?.parentElement || null;
       if (!card) continue;
 
-      const lines = (card.innerText || '')
+      const directSku = (skuLine.textContent || '')
+        .replace(/^SKU người bán:\s*/i, '')
+        .replace(/\s*[\d.,]+\s*₫.*$/i, '')
+        .split('\n')[0]
+        .trim();
+
+      const rawCardText = card.innerText || '';
+      const lines = rawCardText
         .split('\n')
         .map((l) => l.trim())
         .filter(Boolean);
       const name = lines[0] || '';
       const skuText = lines.find((l) => /^SKU người bán:/i.test(l)) || '';
-      const cleanSku = skuText.replace(/^SKU người bán:\s*/i, '').trim();
+      const inlineSkuMatch = rawCardText.match(/SKU người bán:\s*([^\n₫]+)/i);
+      const cleanSku =
+        directSku ||
+        skuText.replace(/^SKU người bán:\s*/i, '').trim() ||
+        (inlineSkuMatch ? inlineSkuMatch[1].trim() : '');
       const qtyText = lines.find((l) => /₫\s*x\s*\d+/i.test(l)) || '';
       const variant = lines.find((l) => l !== name && l !== skuText && l !== qtyText && l.length <= 45) || '';
       const spec = cleanSku || [name, variant].filter(Boolean).join(' · ');
