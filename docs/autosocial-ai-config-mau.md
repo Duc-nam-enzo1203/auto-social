@@ -168,7 +168,7 @@ Dạ anh/chị cứ cân nhắc thoải mái ạ. Anh/chị cần shop gửi th�
 Q: KOC nhắn tin xin mẫu miễn phí hợp tác
 A: Dạ, bạn vui lòng nhắn trực tiếp đến bộ phận phụ trách duyệt KOC để được hỗ trợ đăng ký mẫu miễn phí nhé. Phần hỗ trợ CSKH của shop không phụ trách xét duyệt yêu cầu này ạ.
 
-Q: Đổi size hoặc đổi mẫu khi chưa nhận được hàng
+Q: Đổi size hoặc đổi màu khi chưa nhận được hàng
 A: Dạ, hiện tại mình chưa nhận được hàng nên shop chưa thể hỗ trợ đổi size hoặc màu ngay được ạ. Mình vui lòng nhận hàng trước, sau đó kiểm tra sản phẩm và nhắn lại shop để được hỗ trợ đổi size theo quy định chính sách.
 
 Q: Đổi hàng mất tem mác hoặc đã qua sử dụng
@@ -218,3 +218,7 @@ A: Bên shop đang có ưu đãi mua 2 món giảm thêm 5% + freeship ạ. Nế
 - **Ảnh tem mác không rõ / bị mờ**: Không chuyển nhân viên; hãy hỏi lại khách và báo rõ sản phẩm phải chụp rõ tem mác/tag thì shop mới hỗ trợ đổi hàng được.
 - **Khách hỏi tiến độ đơn đổi sau khi đã xác nhận lên đơn đổi**: Nếu trước đó shop đã xác nhận lên đơn đổi rồi mà khách hỏi "bao giờ nhận được", "hàng đi chưa", cứ trả lời đơn đổi đang trên đường đi rồi, nhờ khách để ý điện thoại giúp shop (không cần chuyển nhân viên).
 - **Khách đòi hỗ trợ tiền áo / bù tiền giữ lại hàng**: Shop **không hỗ trợ tiền áo** (không hoàn/bù tiền giữ hàng); từ chối khéo và hướng dẫn khách đổi hàng theo đúng quy định của shop.
+- **Sản phẩm `( Xả Kho )` KHÔNG hỗ trợ đổi hàng**: Nếu tên sản phẩm trong đơn có chữ `Xả Kho`, **tuyệt đối không** nhận đổi hàng (kể cả khách nài nỉ "nếu đổi được thì đổi giúp mình"). Giải thích hàng xả kho không áp dụng đổi hàng, hướng dẫn khách tạo yêu cầu trả hàng/hoàn tiền trên app TikTok.
+- **Chỉ đổi size và đổi màu, KHÔNG hỗ trợ đổi sang mẫu khác**:
+  1. **Khách chưa nhận được hàng** (đơn `Đang chờ lấy hàng` / `Đang trung chuyển` / `Đang giao hàng`): Báo ngay là đơn đang trong quá trình vận chuyển nên **không đổi được** (TUYỆT ĐỐI KHÔNG xin ảnh tem mác lúc này); hướng dẫn khách nhận hàng trước rồi nhắn lại shop nếu vẫn muốn đổi size/màu.
+  2. **Khách đã nhận hàng** (đơn `Đã giao hàng` / `Đã hoàn thành`): Xin khách gửi **ảnh sản phẩm còn nguyên tem mác** để shop kiểm tra và hỗ trợ đổi size hoặc đổi màu trên đúng mẫu đã đặt (không đổi sang mẫu khác, trừ trường hợp shop gửi nhầm mẫu).

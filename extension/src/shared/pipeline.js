@@ -601,6 +601,31 @@ export async function runConversationPipeline({
       lastCustomerMessage,
       detectedItem,
     });
+    const targetOrderText = [res.order?.rawText, res.order?.itemName, orderContext].filter(Boolean).join(' ');
+    if (/\bxả\s*kho\b/i.test(targetOrderText)) {
+      const replyText =
+        'Dạ rất tiếc sản phẩm này thuộc chương trình Xả Kho nên shop không hỗ trợ đổi hàng ạ. Nếu mình không ưng hoặc sản phẩm có vấn đề, bạn vui lòng tạo yêu cầu trả hàng/hoàn tiền trực tiếp trên app TikTok giúp shop nhé ạ!';
+      return {
+        stopResponse: buildSafeReplyResponse(
+          {
+            action: 'reply',
+            source: 'rule',
+            ruleName: 'Policy: Hàng Xả Kho không hỗ trợ đổi',
+            replyText,
+            conversationId,
+            messageHash,
+            logEntry: {
+              type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+              source: 'Policy: Hàng Xả Kho không hỗ trợ đổi',
+              customerMessage: lastCustomerMessage,
+              replyText,
+            },
+          },
+          lastCustomerMessage,
+          channel
+        ),
+      };
+    }
     if (res.needsOrderId) {
       const alreadyAskedOrderId = messages
         .slice(0, -1)
