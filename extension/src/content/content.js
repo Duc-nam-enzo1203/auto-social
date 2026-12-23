@@ -107,52 +107,8 @@
   }
 
   function renderFloatingWidget() {
-    let widget = document.getElementById('autotik-floating-widget');
-    if (!widget) {
-      widget = document.createElement('div');
-      widget.id = 'autotik-floating-widget';
-      widget.innerHTML = `
-        <span class="autotik-dot" title="Trạng thái AutoSocial"></span>
-        <span style="font-weight:700;letter-spacing:0.2px;">AutoSocial</span>
-        <span id="autotik-mode-badge">Copilot</span>
-        <button id="autotik-toggle-btn" class="autotik-btn" type="button">Đang tắt</button>
-        <button id="autotik-panel-btn" class="autotik-btn" type="button">Mở Panel</button>
-      `;
-      document.body.appendChild(widget);
-
-      widget.querySelector('#autotik-toggle-btn').addEventListener('click', async () => {
-        try {
-          const nextEnabled = !settings.enabled;
-          const data = await chrome.storage.local.get(SETTINGS_KEY);
-          const current = data[SETTINGS_KEY] || {};
-          await chrome.storage.local.set({
-            [SETTINGS_KEY]: { ...current, enabled: nextEnabled },
-          });
-        } catch (err) {
-          if (isContextInvalidatedError(err)) handleInvalidatedContext();
-        }
-      });
-
-      widget.querySelector('#autotik-panel-btn').addEventListener('click', () => {
-        try {
-          chrome.runtime.sendMessage({ type: 'OPEN_SIDEPANEL' }).catch((err) => {
-            if (isContextInvalidatedError(err)) handleInvalidatedContext();
-          });
-        } catch (err) {
-          if (isContextInvalidatedError(err)) handleInvalidatedContext();
-        }
-      });
-    }
-
-    widget.classList.toggle('is-enabled', Boolean(settings.enabled));
-    const toggleBtn = widget.querySelector('#autotik-toggle-btn');
-    const modeBadge = widget.querySelector('#autotik-mode-badge');
-    if (toggleBtn) {
-      toggleBtn.textContent = settings.enabled ? 'Đang BẬT' : 'Đang TẮT';
-    }
-    if (modeBadge) {
-      modeBadge.textContent = getEffectiveMode() === 'auto' ? 'Auto-send' : 'Copilot';
-    }
+    const existing = document.getElementById('autotik-floating-widget');
+    if (existing) existing.remove();
   }
 
   async function processActiveThread(force = false) {

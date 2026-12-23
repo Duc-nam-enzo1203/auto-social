@@ -126,17 +126,20 @@ export async function appendOrderToSheet(webAppUrl, orderRow = {}, fetchFn = fet
   try {
     const rawName = String(orderRow.customerName || '').trim();
     const isExchange = /đổi/i.test(String(orderRow.orderType || 'Đơn đổi'));
+    const isMissingItem = orderRow.exchangeType === 'missing_item';
     const isShopFault = orderRow.exchangeType === 'shop_fault';
     const formattedName =
-      isExchange && rawName && !/^DT/i.test(rawName)
-        ? `${isShopFault ? 'DT0' : 'DT20'} - ${rawName}`
+      isExchange && !isMissingItem && rawName && !/^DT/i.test(rawName)
+        ? `${isShopFault ? 'DT' : 'DT20'} - ${rawName}`
         : rawName;
     const defaultStatus = isExchange
-      ? isShopFault
-        ? 'ĐƠN ĐỔI LỖI SHOP - KHÔNG THU PHÍ'
-        : 'ĐƠN GIAO HÀNG 1 PHẦN VUI LÒNG GỌI LẠI SHOP'
+      ? isMissingItem
+        ? 'ĐƠN GỬI BÙ HÀNG THIẾU - KHÔNG THU PHÍ'
+        : isShopFault
+          ? 'ĐƠN ĐỔI LỖI SHOP - KHÔNG THU PHÍ'
+          : 'ĐƠN GIAO HÀNG 1 PHẦN VUI LÒNG GỌI LẠI SHOP'
       : 'Chờ xử lý';
-    const defaultCod = isExchange ? (isShopFault ? 0 : 20000) : orderRow.cod ?? '';
+    const defaultCod = isExchange ? (isMissingItem ? 1 : isShopFault ? 0 : 20000) : orderRow.cod ?? '';
 
     const payload = {
       action: 'appendOrder',

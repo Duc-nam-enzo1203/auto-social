@@ -852,6 +852,33 @@ export async function runConversationPipeline({
       ? extractOrderDetails(orderContext, eligibility.order)
       : orderDetails;
 
+    const targetSizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
+    const requestedTargetSize = exchangeFollowup.resolvedSize || (targetSizeMatch ? targetSizeMatch[1].toUpperCase() : '');
+    const orderTextForSizeCheck = [resolvedOrderDetails?.itemSpec, eligibility.order?.rawText, eligibility.order?.itemName, orderContext].filter(Boolean).join(' ');
+    const isNoSizeSProduct = /\b(set\s*bộ|bộ\s*nỉ|bn1|hoodie|hd\d*|quần\s*nỉ|qn\d*|nw(?:[6-9]|\d{2,}))\b|m\s*\(\s*dưới\s*60\s*kg\s*\)/i.test(orderTextForSizeCheck);
+    if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && requestedTargetSize === 'S' && isNoSizeSProduct) {
+      const replyText =
+        'Dạ rất tiếc mẫu Set Bộ / sản phẩm này chỉ có từ size M đến XL (size M là nhỏ nhất cho người dưới 60kg), không có size S ạ.';
+      return buildSafeReplyResponse(
+        {
+          action: 'reply',
+          source: 'rule',
+          ruleName: 'Policy: Sản phẩm không có size S',
+          replyText,
+          conversationId,
+          messageHash,
+          logEntry: {
+            type: settings.mode === 'auto' ? 'auto_reply' : 'copilot_suggest',
+            source: 'Policy: Sản phẩm không có size S',
+            customerMessage: lastCustomerMessage,
+            replyText,
+          },
+        },
+        lastCustomerMessage,
+        channel
+      );
+    }
+
     if (exchangeFollowup.source === 'Policy: Xác nhận đổi size' && typeof syncOrderToSheet === 'function') {
       const sizeMatch = (lastCustomerMessage || '').match(/(?<![\p{L}\p{N}])(?:size|sz)?\s*(s|m|l|xl|2xl|xxl)(?![\p{L}\p{N}])/iu);
       const targetSize = exchangeFollowup.resolvedSize || (sizeMatch ? sizeMatch[1].toUpperCase() : '');

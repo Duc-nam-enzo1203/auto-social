@@ -144,12 +144,12 @@ async function postWithModelFallback(
     const currentKey = keyList[(startIdx + k) % keyList.length];
     const keyOpts = currentKey
       ? {
-          ...requestOpts,
-          headers: {
-            ...(requestOpts?.headers || {}),
-            'x-goog-api-key': currentKey,
-          },
-        }
+        ...requestOpts,
+        headers: {
+          ...(requestOpts?.headers || {}),
+          'x-goog-api-key': currentKey,
+        },
+      }
       : requestOpts;
 
     for (let i = 0; i < candidates.length; i++) {
@@ -243,6 +243,12 @@ export function buildSystemInstruction(settings, learnedExamples = [], kbChunks 
     '',
     '=== HƯỚNG DẪN VAI TRÒ & GIỌNG ĐIỆU ===',
     settings.shopPrompt || '',
+    '',
+    '=== NGUYÊN TẮC VIẾT TỰ NHIÊN NHƯ NGƯỜI THẬT (HUMANIZER — CHỐNG VĂN MẪU BOT) ===',
+    '- Trả lời thẳng vào đúng câu hỏi của khách ngay câu đầu tiên; KHÔNG mở đầu máy móc kiểu "Dạ shop chào bạn nhé! Cảm ơn bạn đã liên hệ..." hay "Shop rất tiếc về sự bất tiện này...".',
+    '- Câu ngắn gọn, tự nhiên như nhân viên đang chat thật (1–3 câu vừa đủ ý); KHÔNG viết dài dòng, KHÔNG lặp lại nguyên văn câu khách vừa nói.',
+    '- TUYỆT ĐỐI KHÔNG dùng câu kết sáo rỗng kiểu bot ("Cảm ơn bạn đã thông cảm và đồng hành cùng shop ạ!", "Nếu cần hỗ trợ thêm thông tin gì, bạn cứ nhắn lại cho shop tại đây nhé!").',
+    '- KHÔNG dùng cấu trúc đối lập kiểu AI ("không chỉ X mà còn Y"), KHÔNG dùng từ cứng nhắc/hành chính ("quý khách", "thực hiện thao tác", "sản phẩm hiện tại của bạn"). Xưng hô gần gũi: "mình / bạn / shop / nha / ạ".',
   ];
 
   const activeChannel = settings?.channel === 'meta' ? 'meta' : 'tiktok';
@@ -660,8 +666,8 @@ const EXCHANGE_EXTRACT_SCHEMA = {
     },
     exchangeType: {
       type: 'STRING',
-      enum: ['normal', 'shop_fault'],
-      description: 'shop_fault nếu hàng bị lỗi/rách/bung chỉ/bẩn/gửi nhầm mẫu/sai màu/giao thiếu; normal nếu đổi size/mẫu theo nhu cầu.',
+      enum: ['normal', 'shop_fault', 'missing_item'],
+      description: 'missing_item nếu khách báo giao thiếu hàng/thiếu món/gửi bù; shop_fault nếu hàng bị lỗi/rách/bung chỉ/bẩn/gửi nhầm mẫu/sai màu; normal nếu đổi size/màu theo nhu cầu.',
     },
     note: {
       type: 'STRING',
@@ -695,7 +701,7 @@ export async function extractExchangeWithGemini({
     'Bạn là trợ lý trích xuất thông tin lên đơn đổi hàng từ hội thoại CSKH.',
     'Hãy đọc kỹ lịch sử chat và thẻ đơn hàng để trả về đúng JSON:',
     '- CHÚ Ý PHÂN BIỆT SIZE CŨ VÀ SIZE MỚI: Nếu khách nói "đổi cho mình size M, trên áo đang là size S rồi" thì targetSize là "M" (KHÔNG phải "S").',
-    '- Nếu khách báo hàng lỗi, rách, sai màu, gửi nhầm mẫu -> exchangeType = "shop_fault"; nếu khách mặc chật/rộng muốn đổi theo nhu cầu -> exchangeType = "normal".',
+    '- Nếu khách báo giao thiếu hàng, thiếu món, thiếu áo/quần trong combo -> exchangeType = "missing_item". Nếu hàng lỗi, rách, sai màu, gửi nhầm mẫu -> exchangeType = "shop_fault". Nếu khách mặc chật/rộng muốn đổi theo nhu cầu -> exchangeType = "normal".',
     '- Nếu khách đổi sang màu khác hoặc giữ đúng màu đã đặt trên đơn vì bị giao nhầm -> ghi màu đúng khách cần nhận vào targetColor.',
     '',
     conversation.orderContext ? `=== THÔNG TIN ĐƠN HÀNG HIỂN THỊ ===\n${maskSensitivePii(conversation.orderContext)}` : '',
@@ -743,7 +749,12 @@ export async function extractExchangeWithGemini({
       targetSize,
       targetColor: String(parsed.targetColor || '').trim(),
       targetItemHint: String(parsed.targetItemHint || '').trim(),
-      exchangeType: parsed.exchangeType === 'shop_fault' ? 'shop_fault' : 'normal',
+      exchangeType:
+        parsed.exchangeType === 'missing_item'
+          ? 'missing_item'
+          : parsed.exchangeType === 'shop_fault'
+            ? 'shop_fault'
+            : 'normal',
       note: String(parsed.note || '').trim(),
     };
   } catch {
